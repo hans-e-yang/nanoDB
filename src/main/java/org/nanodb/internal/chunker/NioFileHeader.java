@@ -105,7 +105,9 @@ final class NioFileHeader {
 
     /** Bitmap size for the given chunk count, padded so chunk offsets stay 8-byte aligned. */
     static int bitmapBytesFor(int maxChunks) {
-        return ((maxChunks + 7) / 8 + 7) & ~7;
+        int bytesForBits = Math.ceilDiv(maxChunks, 8);          // 1 bit per chunk
+        int paddedTo8 = Math.ceilDiv(bytesForBits, 8) * 8;      // keep chunk offsets 8-byte aligned
+        return paddedTo8;
     }
 
     void validate() throws IOException {

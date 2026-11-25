@@ -3,6 +3,7 @@ package org.nanodb.internal.chunker;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.BitSet;
+import org.nanodb.utils.serializer.*;
 
 public class FileChunker extends Chunker {
     private RandomAccessFile file;
