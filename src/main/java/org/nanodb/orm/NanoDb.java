@@ -1,7 +1,7 @@
 package org.nanodb.orm;
 
 import org.nanodb.internal.chunker.Chunker;
-import org.nanodb.internal.chunker.FileChunker;
+import org.nanodb.internal.chunker.NioFileChunker;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.primitives.StructType;
@@ -30,7 +30,7 @@ public class NanoDb implements AutoCloseable {
     // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
         // chunker etcetc here.
-        chunker = new FileChunker(filename, CHUNK_SIZE, MAX_CHUNKS);
+        chunker = new NioFileChunker(filename, CHUNK_SIZE, MAX_CHUNKS);
         try {
             tableFactory = new LinkedListTableFactory(chunker);
             db = new Database(tableFactory);
