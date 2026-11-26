@@ -1,11 +1,11 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v1;
 
 import java.util.HashMap;
 import java.util.Map;
 
-import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
-import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
-import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 public class SimpleMapChunker extends Pager {
     private final Map<Integer, byte[]> chunks = new HashMap<>();
@@ -16,9 +16,9 @@ public class SimpleMapChunker extends Pager {
     }
 
     @Override
-    public byte[] getPage(int id) throws InvalidChunkIdException {
+    public byte[] getPage(int id) throws InvalidPageIdException {
         if (!chunks.containsKey(id)) {
-            throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");
+            throw new InvalidPageIdException("Chunk ID doesn't exist or is deleted");
         }
         return chunks.get(id);
     }
@@ -43,25 +43,25 @@ public class SimpleMapChunker extends Pager {
     }
 
     @Override
-    public void deletePage(int id) throws InvalidChunkIdException {
+    public void deletePage(int id) throws InvalidPageIdException {
         if (!chunks.containsKey(id)) {
-            throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");
+            throw new InvalidPageIdException("Chunk ID doesn't exist or is deleted");
         }
         chunks.remove(id); // Delete the chunk
     }
 
     @Override
     public void updatePage(int id, int startPosition, byte[] data)
-            throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
+            throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
         if (!chunks.containsKey(id)) {
-            throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");
+            throw new InvalidPageIdException("Chunk ID doesn't exist or is deleted");
         }
         byte[] chunk = chunks.get(id);
         if (startPosition < 0 || startPosition > chunk.length) {
-            throw new ChunkPositionOutOfBoundsException("Start position is outside of chunk bounds: " );
+            throw new PagePositionOutOfBoundsException("Start position is outside of chunk bounds: " );
         }
         if (startPosition + data.length > chunk.length) {
-            throw new ChunkDataTooLargeException("Data given writes over the chunk end");
+            throw new PageDataTooLargeException("Data given writes over the chunk end");
         }
         System.arraycopy(data, 0, chunk, startPosition, data.length); // Update the chunk data
     }

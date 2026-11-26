@@ -2,7 +2,7 @@ package org.nanodb.internal.table;
 
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.SimpleMapChunker;
+import org.nanodb.internal.pager.v1.SimpleMapChunker;
 import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;

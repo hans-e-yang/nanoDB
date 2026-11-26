@@ -3,10 +3,10 @@ package org.nanodb.internal.chunker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.nanodb.internal.pager.Pager;
-import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
-import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
-import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
@@ -42,7 +42,7 @@ public abstract class ChunkerTest {
     }
 
     @Test
-    public void testGetChunk() throws InvalidChunkIdException {
+    public void testGetChunk() throws InvalidPageIdException {
         int chunkId = chunker.createNewPage();
         byte[] chunkData = chunker.getPage(chunkId);
         assertNotNull(chunkData);
@@ -51,22 +51,22 @@ public abstract class ChunkerTest {
 
     @Test
     public void testGetChunkInvalidId() {
-        assertThrows(InvalidChunkIdException.class, () -> {
+        assertThrows(InvalidPageIdException.class, () -> {
             chunker.getPage(999); // Non-existing ID
         });
     }
 
     @Test
-    public void testDeleteChunk() throws InvalidChunkIdException {
+    public void testDeleteChunk() throws InvalidPageIdException {
         int chunkId = chunker.createNewPage();
         chunker.deletePage(chunkId); // Should not throw an exception
-        assertThrows(InvalidChunkIdException.class, () -> {
+        assertThrows(InvalidPageIdException.class, () -> {
             chunker.getPage(chunkId); // Now it should throw an exception
         });
     }
 
     @Test
-    public void testUpdateChunk() throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
+    public void testUpdateChunk() throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
         int chunkId = chunker.createNewPage();
         byte[] data = new byte[this.chunkSize];
         new Random().nextBytes(data);
@@ -77,24 +77,24 @@ public abstract class ChunkerTest {
 
     @Test
     public void testUpdateChunkInvalidId() {
-        assertThrows(InvalidChunkIdException.class, () -> {
+        assertThrows(InvalidPageIdException.class, () -> {
             chunker.updatePage(999, 0, new byte[]{1, 2}); // Non-existing ID
         });
     }
 
     @Test
-    public void testUpdateChunkPositionOutOfBounds() throws InvalidChunkIdException {
+    public void testUpdateChunkPositionOutOfBounds() throws InvalidPageIdException {
         int chunkId = chunker.createNewPage();
-        assertThrows(ChunkPositionOutOfBoundsException.class, () -> {
+        assertThrows(PagePositionOutOfBoundsException.class, () -> {
             chunker.updatePage(chunkId, chunkSize+1, new byte[]{1}); // Start position is out of bounds
         });
     }
 
     @Test
-    public void testUpdateChunkDataTooLarge() throws InvalidChunkIdException {
+    public void testUpdateChunkDataTooLarge() throws InvalidPageIdException {
         int chunkId = chunker.createNewPage();
         chunker.updatePage(chunkId, 0, new byte[10]); // Create a chunk with size 10
-        assertThrows(ChunkDataTooLargeException.class, () -> {
+        assertThrows(PageDataTooLargeException.class, () -> {
             chunker.updatePage(chunkId, 5, new byte[chunkSize+1]); // Data exceeds chunk size
         });
     }

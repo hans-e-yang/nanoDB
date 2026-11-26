@@ -1,6 +1,6 @@
 package org.nanodb.internal.tableFactory;
 
-import org.nanodb.internal.pager.Pager;
+import org.nanodb.internal.pager.v1.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.internal.table.LinkedListTable;

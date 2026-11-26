@@ -7,7 +7,7 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementType;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.FilePager;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.db.Database;

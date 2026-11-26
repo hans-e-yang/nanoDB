@@ -1,13 +1,13 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v1;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.BitSet;
 
-import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
-import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
-import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
-import org.nanodb.internal.pager.exceptions.NoMoreChunksAvailableException;
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
+import org.nanodb.internal.pager.exceptions.NoMorePageAvailableException;
 import org.nanodb.utils.serializer.*;
 
 public class FilePager extends Pager {
@@ -59,9 +59,9 @@ public class FilePager extends Pager {
     }
 
     @Override
-    public byte[] getPage(int id) throws InvalidChunkIdException {
+    public byte[] getPage(int id) throws InvalidPageIdException {
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of Chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of Chunk doesn't exist or is deleted.");
         }
 
         byte[] chunkData = new byte[pageSize];
@@ -99,13 +99,13 @@ public class FilePager extends Pager {
                 return i; // Return the ID of the new chunk
             }
         }
-        throw new NoMoreChunksAvailableException("No more chunks available."); // No available space
+        throw new NoMorePageAvailableException("No more chunks available."); // No available space
     }
 
     @Override
-    public void deletePage(int id) throws InvalidChunkIdException {
+    public void deletePage(int id) throws InvalidPageIdException {
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of chunk doesn't exist or is deleted.");
         }
         chunkMap.clear(id); // Mark the chunk as free
 
@@ -118,16 +118,16 @@ public class FilePager extends Pager {
 
     @Override
     public void updatePage(int id, int startPosition, byte[] data)
-            throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
+            throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
 
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of chunk doesn't exist or is deleted.");
         }
         if (startPosition < 0 || startPosition >= pageSize) {
-            throw new ChunkPositionOutOfBoundsException("StartPosition is outside of chunk bounds.");
+            throw new PagePositionOutOfBoundsException("StartPosition is outside of chunk bounds.");
         }
         if (startPosition + data.length > pageSize) {
-            throw new ChunkDataTooLargeException("Data given writes over the chunk end.");
+            throw new PageDataTooLargeException("Data given writes over the chunk end.");
         }
 
         try {

@@ -5,7 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.table.LinkedListTable;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.condition.*;
-import org.nanodb.internal.pager.FilePager;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;

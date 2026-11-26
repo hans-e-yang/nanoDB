@@ -2,8 +2,8 @@ package org.nanodb.orm;
 
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.Pager;
-import org.nanodb.internal.pager.NioFilePager;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.v2.NioFilePager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;

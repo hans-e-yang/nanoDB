@@ -1,8 +1,8 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v1;
 
-import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
-import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
-import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 public abstract class Pager {
     protected int pageSize;
@@ -19,10 +19,10 @@ public abstract class Pager {
      * Gets a fixed sized chunk based on its ID.
      * It is the responsibility of the caller to store the ID, except the initial ID.
      * @param id The ID of the chunk. - Must be positive, negative ID will return an empty array
-     * @throws InvalidChunkIdException ID of Chunk doesn't exist or is deleted
+     * @throws InvalidPageIdException ID of Chunk doesn't exist or is deleted
      * @return Contents of the chunk
      */
-    public abstract byte[] getPage(int id) throws InvalidChunkIdException;
+    public abstract byte[] getPage(int id) throws InvalidPageIdException;
 
     /**
      * Creates a new empty chunk, initialized to zeroes
@@ -32,27 +32,27 @@ public abstract class Pager {
 
     /**
      * Deletes an existing chunk
-     * @throws InvalidChunkIdException ID of chunk doesn't exist or is deleted
+     * @throws InvalidPageIdException ID of chunk doesn't exist or is deleted
      * @param id The ID of the chunk to delete
      */
 
-    public abstract void deletePage(int id) throws InvalidChunkIdException;
+    public abstract void deletePage(int id) throws InvalidPageIdException;
 
     /**
      * Updates the data inside the chunk.
      * Will overwrite any existing data inside the chunk.
-     * @throws InvalidChunkIdException ID of chunk doesn't exist or is deleted
-     * @throws ChunkPositionOutOfBoundsException StartPosition is outside of chunk bounds
-     * @throws ChunkDataTooLargeException Data given writes over the chunk end
+     * @throws InvalidPageIdException ID of chunk doesn't exist or is deleted
+     * @throws PagePositionOutOfBoundsException StartPosition is outside of chunk bounds
+     * @throws PageDataTooLargeException Data given writes over the chunk end
      * @param id The ID of the chunk to update
      * @param startPosition 0-indexed byte position to start writing the data
      * @param data Data to write into the chunk
      */
     public abstract void updatePage(int id, int startPosition, byte[] data)
             throws
-            InvalidChunkIdException,
-            ChunkPositionOutOfBoundsException,
-            ChunkDataTooLargeException
+            InvalidPageIdException,
+            PagePositionOutOfBoundsException,
+            PageDataTooLargeException
     ;
 
 

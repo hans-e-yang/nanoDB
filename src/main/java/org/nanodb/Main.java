@@ -7,7 +7,7 @@ import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.NioFilePager;
+import org.nanodb.internal.pager.v2.NioFilePager;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.IOException;

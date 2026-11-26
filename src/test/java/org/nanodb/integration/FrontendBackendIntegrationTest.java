@@ -7,7 +7,7 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.executor.ExecuteResult;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.internal.db.Database;
-import org.nanodb.internal.pager.FilePager;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.ByteArrayOutputStream;
