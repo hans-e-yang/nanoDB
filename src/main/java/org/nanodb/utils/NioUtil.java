@@ -1,0 +1,38 @@
+package org.nanodb.utils;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+
+/**
+ * Positional {@link FileChannel} I/O that keeps going until the whole buffer is transferred.
+ *
+ * <p>{@link FileChannel#read(ByteBuffer, long)} and {@link FileChannel#write(ByteBuffer, long)}
+ * may transfer fewer bytes than requested, so a single call is not enough for fixed-size records.</p>
+ */
+public final class NioUtil {
+
+    private NioUtil() {
+    }
+
+    /** Reads exactly {@code buffer.remaining()} bytes into {@code buffer}, starting at {@code position}. */
+    public static void readFully(FileChannel channel, ByteBuffer buffer, long position) throws IOException {
+        long pos = position;
+        while (buffer.hasRemaining()) {
+            int read = channel.read(buffer, pos);
+            if (read < 0) {
+                throw new EOFException("Reached end of file at " + pos + " while reading " + buffer.remaining() + " more bytes");
+            }
+            pos += read;
+        }
+    }
+
+    /** Writes all of {@code buffer} at {@code position}. */
+    public static void writeFully(FileChannel channel, ByteBuffer buffer, long position) throws IOException {
+        long pos = position;
+        while (buffer.hasRemaining()) {
+            pos += channel.write(buffer, pos);
+        }
+    }
+}

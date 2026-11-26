@@ -1,6 +1,5 @@
 package org.nanodb.internal.pager.v2;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -16,6 +15,7 @@ import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.NoMorePageAvailableException;
 import org.nanodb.utils.Bits;
+import org.nanodb.utils.NioUtil;
 
 /**
  * File-backed pager built on {@link FileChannel} positional I/O.
@@ -77,7 +77,7 @@ public class NioFilePager extends Pager {
     }
 
     private void writeHeader() throws IOException {
-        writeFully(ByteBuffer.wrap(header.toBytes()), 0);
+        NioUtil.writeFully(channel, ByteBuffer.wrap(header.toBytes()), 0);
     }
 
     private NioFileHeader readHeader() throws IOException {
@@ -85,7 +85,7 @@ public class NioFilePager extends Pager {
             throw new IOException("Truncated NanoDB file: " + channel.size() + " bytes is smaller than the header");
         }
         ByteBuffer buffer = ByteBuffer.allocate(NioFileHeader.HEADER_SIZE);
-        readFully(buffer, 0);
+        NioUtil.readFully(channel, buffer, 0);
         NioFileHeader read = NioFileHeader.fromBytes(buffer.array());
         read.validate();
         return read;
@@ -97,12 +97,12 @@ public class NioFilePager extends Pager {
                     + header.dataStart() + ")");
         }
         ByteBuffer bitmapData = ByteBuffer.allocate(header.bitmapBytes);
-        readFully(bitmapData, NioFileHeader.HEADER_SIZE);
+        NioUtil.readFully(channel, bitmapData, NioFileHeader.HEADER_SIZE);
         chunkMap.or(Bits.fromBytes(bitmapData.array(), header.maxChunks)); // chunkMap starts empty
     }
 
     private void writeBitmapToFile() throws IOException {
-        writeFully(ByteBuffer.wrap(Bits.toBytes(chunkMap, header.bitmapBytes)), NioFileHeader.HEADER_SIZE);
+        NioUtil.writeFully(channel, ByteBuffer.wrap(Bits.toBytes(chunkMap, header.bitmapBytes)), NioFileHeader.HEADER_SIZE);
     }
 
     @Override
@@ -113,7 +113,7 @@ public class NioFilePager extends Pager {
 
         ByteBuffer chunkData = ByteBuffer.allocate(pageSize);
         try {
-            readFully(chunkData, getChunkOffset(id));
+            NioUtil.readFully(channel, chunkData, getChunkOffset(id));
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read chunk " + id, e);
         }
@@ -136,7 +136,7 @@ public class NioFilePager extends Pager {
                 chunkMap.set(i); // Mark this chunk as used
                 try {
                     ByteBuffer emptyChunk = ByteBuffer.allocate(pageSize);
-                    writeFully(emptyChunk, getChunkOffset(i));
+                    NioUtil.writeFully(channel, emptyChunk, getChunkOffset(i));
                     writeBitmapToFile(); // Update the bitmap in the file
                 } catch (IOException e) {
                     chunkMap.clear(i);
@@ -177,28 +177,9 @@ public class NioFilePager extends Pager {
         }
 
         try {
-            writeFully(ByteBuffer.wrap(data), getChunkOffset(id) + startPosition);
+            NioUtil.writeFully(channel, ByteBuffer.wrap(data), getChunkOffset(id) + startPosition);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to update chunk " + id, e);
-        }
-    }
-
-    // FileChannel positional reads/writes may transfer fewer bytes than requested.
-    private void readFully(ByteBuffer buffer, long position) throws IOException {
-        long pos = position;
-        while (buffer.hasRemaining()) {
-            int read = channel.read(buffer, pos);
-            if (read < 0) {
-                throw new EOFException("Reached end of file at " + pos + " while reading " + buffer.remaining() + " more bytes");
-            }
-            pos += read;
-        }
-    }
-
-    private void writeFully(ByteBuffer buffer, long position) throws IOException {
-        long pos = position;
-        while (buffer.hasRemaining()) {
-            pos += channel.write(buffer, pos);
         }
     }
 
