@@ -1,14 +1,19 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.pager;
 
-public abstract class Chunker {
-    protected int chunkSize;
+import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
 
-    public Chunker(int chunkSize) {
-        if (chunkSize < 4096) chunkSize = 4096;
-        this.chunkSize = chunkSize;
+public abstract class Pager {
+    protected int pageSize;
+
+    public Pager(int pageSize) {
+        if (pageSize < 4096) pageSize = 4096;
+        this.pageSize = pageSize;
     }
 
-    public int getChunkSize() {return chunkSize;}
+    public int getPageSize() {return pageSize;}
+
     /**
      * chunkSize will be at least 4kb, if given chunksize is < 4kb, it will be made into 4kb
      * Gets a fixed sized chunk based on its ID.
@@ -17,34 +22,22 @@ public abstract class Chunker {
      * @throws InvalidChunkIdException ID of Chunk doesn't exist or is deleted
      * @return Contents of the chunk
      */
+    public abstract byte[] getPage(int id) throws InvalidChunkIdException;
 
-    public abstract byte[] getChunk(int id) throws InvalidChunkIdException;
-    /**
-     * Gets the initial chunk.
-     * It is intended for the caller to store IDs of other chunk inside this chunk
-     * @return Contents of the chunk
-     */
-
-
-    public abstract int getInitialChunkId();
-    /**
-     * Returns the first ID to use
-     * @return The ID of the initial chunk
-     */
-
-    public byte[] getInitialChunk() {return getChunk(getInitialChunkId());};
     /**
      * Creates a new empty chunk, initialized to zeroes
      * @return The Data of the initial chunk
      */
-    public abstract int createNewChunk();
+    public abstract int createNewPage();
+
     /**
      * Deletes an existing chunk
      * @throws InvalidChunkIdException ID of chunk doesn't exist or is deleted
      * @param id The ID of the chunk to delete
      */
 
-    public abstract void deleteChunk(int id) throws InvalidChunkIdException;
+    public abstract void deletePage(int id) throws InvalidChunkIdException;
+
     /**
      * Updates the data inside the chunk.
      * Will overwrite any existing data inside the chunk.
@@ -55,13 +48,45 @@ public abstract class Chunker {
      * @param startPosition 0-indexed byte position to start writing the data
      * @param data Data to write into the chunk
      */
-
-    public abstract void updateChunk(int id, int startPosition, byte[] data)
+    public abstract void updatePage(int id, int startPosition, byte[] data)
             throws
             InvalidChunkIdException,
             ChunkPositionOutOfBoundsException,
             ChunkDataTooLargeException
     ;
+
+
+    /**
+     * Gets the initial page
+     * It is intended for the caller to store IDs of other chunk inside this page
+     * @return Contents of the page
+     */
+    public abstract int getInitialPageId();
+
+    /**
+     * Returns the first ID to use
+     * @return The ID of the initial chunk
+     */
+    public byte[] getInitialPage() {return getPage(getInitialPageId());};
+
+
+    /**
+     * Starts a unit of work. Every write after this call is applied together
+     * when {@link #commit()} succeeds.
+     * The default implementation does nothing - stores without durability need no transaction.
+     */
+    public void begin() {
+        // Default implementation does nothing
+    }
+
+    /**
+     * Makes every write since {@link #begin()} durable.
+     * The default implementation does nothing - in-memory stores need no commit.
+     * @throws java.io.IOException if an I/O error occurs
+     */
+    public void commit() throws java.io.IOException {
+        // Default implementation does nothing
+    }
 
     /**
      * Closes this chunker and releases any associated system resources.

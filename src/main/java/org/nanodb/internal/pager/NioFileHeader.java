@@ -1,4 +1,4 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.pager;
 
 import org.nanodb.internal.primitives.BytesType;
 import org.nanodb.internal.primitives.DataType;
@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Fixed-size on-disk header for {@link NioFileChunker}.
+ * Fixed-size on-disk header for {@link NioFilePager}.
  *
  * <p>The layout is declared once as a {@link StructType} and serialized with the
  * same machinery the tables use, so reading and writing cannot drift apart.

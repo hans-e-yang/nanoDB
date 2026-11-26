@@ -2,10 +2,10 @@ package org.nanodb.integration;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.chunker.FileChunker;
 import org.nanodb.internal.table.LinkedListTable;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.condition.*;
+import org.nanodb.internal.pager.FilePager;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;
@@ -23,13 +23,13 @@ public class StorageIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FileChunker chunker;
+    private FilePager chunker;
     private StructType schema;
     
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("integration_test.db").toString();
-        chunker = new FileChunker(dbFile, 4096, 1000);
+        chunker = new FilePager(dbFile, 4096, 1000);
         
         // Create a simple schema
         List<Pair<String, DataType<?>>> fields = Arrays.asList(
@@ -77,7 +77,7 @@ public class StorageIntegrationTest {
         // Calculate exact capacity to test boundary
         int recordSize = schema.byteSize();
         int headerSize = 8; // 4 bytes next ptr + 4 bytes count
-        int capacity = (chunker.getChunkSize() - headerSize) / recordSize;
+        int capacity = (chunker.getPageSize() - headerSize) / recordSize;
         
         // Insert exactly capacity + 1 records to force new chunk creation
         List<Map<String, Object>> data = new ArrayList<>();

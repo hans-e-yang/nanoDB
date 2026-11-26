@@ -1,4 +1,4 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.pager;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -9,10 +9,16 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.BitSet;
 
+import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
+import org.nanodb.internal.pager.exceptions.NoMoreChunksAvailableException;
+import org.nanodb.utils.Bits;
+
 /**
  * File-backed chunker built on {@link FileChannel} positional I/O.
  *
- * <p>Unlike {@link FileChunker}, every read and write passes an explicit file
+ * <p>Unlike {@link FilePager}, every read and write passes an explicit file
  * position, so there is no shared seek pointer: concurrent calls do not
  * corrupt each other's offsets.</p>
  *
@@ -21,15 +27,15 @@ import java.util.BitSet;
  *
  * <p>The constructor's {@code chunkSize} and {@code maxChunks} only apply when the
  * file is created. Once a file exists, its header is authoritative: those values
- * are read back from disk and exposed through {@link #getChunkSize()} and
+ * are read back from disk and exposed through {@link #getPageSize()} and
  * {@link #getMaxChunks()}.</p>
  */
-public class NioFileChunker extends Chunker {
+public class NioFilePager extends Pager {
     private final FileChannel channel;
     private final NioFileHeader header;
     private final BitSet chunkMap; // Bitmap to track allocated chunks
 
-    public NioFileChunker(String filePath, int chunkSize, int maxChunks) throws IOException {
+    public NioFilePager(String filePath, int chunkSize, int maxChunks) throws IOException {
         super(chunkSize);
 
         channel = FileChannel.open(
@@ -42,15 +48,15 @@ public class NioFileChunker extends Chunker {
         try {
             long fileSize = channel.size();
             if (fileSize == 0) {
-                header = NioFileHeader.create(this.chunkSize, maxChunks);
+                header = NioFileHeader.create(this.pageSize, maxChunks);
                 chunkMap = new BitSet(header.maxChunks);
                 writeHeader();
                 writeBitmapToFile();
                 // Create new chunk always gets the earliest free chunk, so this creates chunk 0
-                createNewChunk();
+                createNewPage();
             } else {
                 header = readHeader();
-                this.chunkSize = header.chunkSize; // the file wins over the constructor arguments
+                this.pageSize = header.chunkSize; // the file wins over the constructor arguments
                 chunkMap = new BitSet(header.maxChunks);
                 loadBitmap(fileSize);
             }
@@ -90,29 +96,20 @@ public class NioFileChunker extends Chunker {
         }
         ByteBuffer bitmapData = ByteBuffer.allocate(header.bitmapBytes);
         readFully(bitmapData, NioFileHeader.HEADER_SIZE);
-        byte[] bytes = bitmapData.array();
-        for (int i = 0; i < header.maxChunks; i++) {
-            chunkMap.set(i, (bytes[i / 8] & (1 << (i % 8))) != 0);
-        }
+        chunkMap.or(Bits.fromBytes(bitmapData.array(), header.maxChunks)); // chunkMap starts empty
     }
 
     private void writeBitmapToFile() throws IOException {
-        ByteBuffer bitmapData = ByteBuffer.allocate(header.bitmapBytes);
-        for (int i = 0; i < header.maxChunks; i++) {
-            if (chunkMap.get(i)) {
-                bitmapData.put(i / 8, (byte) (bitmapData.get(i / 8) | (1 << (i % 8))));
-            }
-        }
-        writeFully(bitmapData, NioFileHeader.HEADER_SIZE);
+        writeFully(ByteBuffer.wrap(Bits.toBytes(chunkMap, header.bitmapBytes)), NioFileHeader.HEADER_SIZE);
     }
 
     @Override
-    public byte[] getChunk(int id) throws InvalidChunkIdException {
+    public byte[] getPage(int id) throws InvalidChunkIdException {
         if (id < 0 || id >= header.maxChunks || !chunkMap.get(id)) {
             throw new InvalidChunkIdException("ID of Chunk doesn't exist or is deleted.");
         }
 
-        ByteBuffer chunkData = ByteBuffer.allocate(chunkSize);
+        ByteBuffer chunkData = ByteBuffer.allocate(pageSize);
         try {
             readFully(chunkData, getChunkOffset(id));
         } catch (IOException e) {
@@ -122,21 +119,21 @@ public class NioFileChunker extends Chunker {
     }
 
     private long getChunkOffset(int id) {
-        return (long) header.dataStart() + (long) id * chunkSize;
+        return (long) header.dataStart() + (long) id * pageSize;
     }
 
     @Override
-    public int getInitialChunkId() {
+    public int getInitialPageId() {
         return 0; // Assuming the initial chunk is always ID 0
     }
 
     @Override
-    public int createNewChunk() {
+    public int createNewPage() {
         for (int i = 0; i < header.maxChunks; i++) {
             if (!chunkMap.get(i)) { // Find a free chunk
                 chunkMap.set(i); // Mark this chunk as used
                 try {
-                    ByteBuffer emptyChunk = ByteBuffer.allocate(chunkSize);
+                    ByteBuffer emptyChunk = ByteBuffer.allocate(pageSize);
                     writeFully(emptyChunk, getChunkOffset(i));
                     writeBitmapToFile(); // Update the bitmap in the file
                 } catch (IOException e) {
@@ -150,7 +147,7 @@ public class NioFileChunker extends Chunker {
     }
 
     @Override
-    public void deleteChunk(int id) throws InvalidChunkIdException {
+    public void deletePage(int id) throws InvalidChunkIdException {
         if (id < 0 || id >= header.maxChunks || !chunkMap.get(id)) {
             throw new InvalidChunkIdException("ID of Chunk doesn't exist or is deleted.");
         }
@@ -164,16 +161,16 @@ public class NioFileChunker extends Chunker {
     }
 
     @Override
-    public void updateChunk(int id, int startPosition, byte[] data)
+    public void updatePage(int id, int startPosition, byte[] data)
             throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
 
         if (id < 0 || id >= header.maxChunks || !chunkMap.get(id)) {
             throw new InvalidChunkIdException("ID of Chunk doesn't exist or is deleted.");
         }
-        if (startPosition < 0 || startPosition >= chunkSize) {
+        if (startPosition < 0 || startPosition >= pageSize) {
             throw new ChunkPositionOutOfBoundsException("StartPosition is outside of chunk bounds.");
         }
-        if (startPosition + data.length > chunkSize) {
+        if (startPosition + data.length > pageSize) {
             throw new ChunkDataTooLargeException("Data given writes over the chunk end.");
         }
 

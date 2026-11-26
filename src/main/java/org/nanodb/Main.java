@@ -5,9 +5,9 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.statement.PrepareResult;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
-import org.nanodb.internal.chunker.NioFileChunker;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
+import org.nanodb.internal.pager.NioFilePager;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.IOException;
@@ -36,9 +36,9 @@ public class Main {
         System.out.println("Type 'exit' or 'quit' to exit");
         System.out.println();
 
-        NioFileChunker chunker = null;
+        NioFilePager chunker = null;
         try {
-            chunker = new NioFileChunker(dbFile, CHUNK_SIZE, MAX_CHUNKS);
+            chunker = new NioFilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
             LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
             Db db = new Database(factory);
             

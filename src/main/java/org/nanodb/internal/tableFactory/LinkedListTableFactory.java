@@ -1,13 +1,13 @@
 package org.nanodb.internal.tableFactory;
 
-import org.nanodb.internal.chunker.Chunker;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.internal.table.LinkedListTable;
 import org.nanodb.utils.Table;
 
 public class LinkedListTableFactory extends TableFactory{
-    public LinkedListTableFactory(Chunker chunker) {
+    public LinkedListTableFactory(Pager chunker) {
         super(chunker);
     }
 

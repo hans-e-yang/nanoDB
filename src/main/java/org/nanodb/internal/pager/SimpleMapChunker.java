@@ -1,9 +1,13 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.pager;
 
 import java.util.HashMap;
 import java.util.Map;
 
-public class SimpleMapChunker extends Chunker {
+import org.nanodb.internal.pager.exceptions.ChunkDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.ChunkPositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidChunkIdException;
+
+public class SimpleMapChunker extends Pager {
     private final Map<Integer, byte[]> chunks = new HashMap<>();
     private int nextId = 0;
 
@@ -12,7 +16,7 @@ public class SimpleMapChunker extends Chunker {
     }
 
     @Override
-    public byte[] getChunk(int id) throws InvalidChunkIdException {
+    public byte[] getPage(int id) throws InvalidChunkIdException {
         if (!chunks.containsKey(id)) {
             throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");
         }
@@ -20,26 +24,26 @@ public class SimpleMapChunker extends Chunker {
     }
 
     @Override
-    public int getInitialChunkId() {
+    public int getInitialPageId() {
         return 0;
     }
 
     @Override
-    public byte[] getInitialChunk() {
-        if (nextId == getInitialChunkId()) {
-            createNewChunk();
+    public byte[] getInitialPage() {
+        if (nextId == getInitialPageId()) {
+            createNewPage();
         }
-        return getChunk(getInitialChunkId()); // This will return the initial chunk's data
+        return getPage(getInitialPageId()); // This will return the initial chunk's data
     }
 
     @Override
-    public int createNewChunk() {
-        chunks.put(nextId, new byte[chunkSize]); // Create an empty chunk
+    public int createNewPage() {
+        chunks.put(nextId, new byte[pageSize]); // Create an empty chunk
         return nextId++;
     }
 
     @Override
-    public void deleteChunk(int id) throws InvalidChunkIdException {
+    public void deletePage(int id) throws InvalidChunkIdException {
         if (!chunks.containsKey(id)) {
             throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");
         }
@@ -47,7 +51,7 @@ public class SimpleMapChunker extends Chunker {
     }
 
     @Override
-    public void updateChunk(int id, int startPosition, byte[] data)
+    public void updatePage(int id, int startPosition, byte[] data)
             throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
         if (!chunks.containsKey(id)) {
             throw new InvalidChunkIdException("Chunk ID doesn't exist or is deleted");

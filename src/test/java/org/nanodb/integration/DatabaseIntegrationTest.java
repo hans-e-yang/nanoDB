@@ -2,8 +2,8 @@ package org.nanodb.integration;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.chunker.FileChunker;
 import org.nanodb.internal.db.Database;
+import org.nanodb.internal.pager.FilePager;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.utils.Pair;
@@ -23,13 +23,13 @@ public class DatabaseIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FileChunker chunker;
+    private FilePager chunker;
     private Database db;
     
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("db_integration.db").toString();
-        chunker = new FileChunker(dbFile, 4096, 1000);
+        chunker = new FilePager(dbFile, 4096, 1000);
         LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
         db = new Database(factory);
     }
@@ -96,7 +96,7 @@ public class DatabaseIntegrationTest {
         String dbFile = tempDir.resolve("db_integration.db").toString();
         chunker.close();
         
-        chunker = new FileChunker(dbFile, 4096, 1000);
+        chunker = new FilePager(dbFile, 4096, 1000);
         LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
         db = new Database(factory);
         

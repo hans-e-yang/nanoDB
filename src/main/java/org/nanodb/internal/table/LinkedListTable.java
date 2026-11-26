@@ -1,7 +1,7 @@
 package org.nanodb.internal.table;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.chunker.Chunker;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.condition.visitor.ValueVisitor;
@@ -29,7 +29,7 @@ import java.util.function.Function;
  *
  */
 public class LinkedListTable extends InternalTable {
-    private final Chunker chunker;
+    private final Pager chunker;
     private final int startingBlockId;
     private final StructType recordType;
 
@@ -39,15 +39,15 @@ public class LinkedListTable extends InternalTable {
         private int nextPtr;
         private final List<Map<String, Object>> records;
 
-        private final Chunker chunker;
+        private final Pager chunker;
         private final StructType recordType;
 
-        public LinkedListNode(Chunker chunker, StructType recordType, int blockId) {
+        public LinkedListNode(Pager chunker, StructType recordType, int blockId) {
             this.currentId = blockId;
             this.chunker = chunker;
             this.recordType = recordType;
 
-            byte[] chunk = chunker.getChunk(blockId);
+            byte[] chunk = chunker.getPage(blockId);
             Reader reader = new Reader(chunk);
             nextPtr = reader.read(int32);
             int recordCount = reader.read(int32);
@@ -68,7 +68,7 @@ public class LinkedListTable extends InternalTable {
         }
 
         public void updateNode(List<Map<String, Object>> newRecords) {
-            if (newRecords.size() * recordType.byteSize() + 2*int32.byteSize() > chunker.getChunkSize()) {
+            if (newRecords.size() * recordType.byteSize() + 2*int32.byteSize() > chunker.getPageSize()) {
                 throw new IllegalArgumentException("Too many data to write in a single chunk!");
             }
 
@@ -79,7 +79,7 @@ public class LinkedListTable extends InternalTable {
             data.add(int32.toBytes(newRecords.size()));
             for (Map<String, Object> row : newRecords) data.add(recordType.toBytes(row));
 
-            chunker.updateChunk(
+            chunker.updatePage(
                 this.currentId, 
                 0, 
                 ByteExtensions.concat(data)
@@ -87,24 +87,24 @@ public class LinkedListTable extends InternalTable {
         }
 
         public LinkedListNode createNewNode() {
-            nextPtr = chunker.createNewChunk();
+            nextPtr = chunker.createNewPage();
             // Update the ptr in the underlying data
-            chunker.updateChunk(this.currentId, 0, int32.toBytes(nextPtr));
+            chunker.updatePage(this.currentId, 0, int32.toBytes(nextPtr));
             return getNext();
         }
 
         public void deleteNode() {
-            chunker.deleteChunk(this.currentId);
+            chunker.deletePage(this.currentId);
         }
 
         public int getCapacity() {
-            int usableSpace = chunker.getChunkSize() - (2 * int32.byteSize());
+            int usableSpace = chunker.getPageSize() - (2 * int32.byteSize());
             return usableSpace / recordType.byteSize();
         }
     }
 
-    public LinkedListTable(Chunker chunker, StructType recordType) {
-        int newChunkId = chunker.createNewChunk();
+    public LinkedListTable(Pager chunker, StructType recordType) {
+        int newChunkId = chunker.createNewPage();
         this.chunker = chunker;
         this.startingBlockId = newChunkId;
         this.recordType = recordType;
@@ -126,7 +126,7 @@ public class LinkedListTable extends InternalTable {
      * @param startingBlockId
      * @param recordType
      */
-    public LinkedListTable(Chunker chunker, int startingBlockId, StructType recordType) {
+    public LinkedListTable(Pager chunker, int startingBlockId, StructType recordType) {
         this.chunker = chunker;
         this.startingBlockId = startingBlockId;
         this.recordType = recordType;

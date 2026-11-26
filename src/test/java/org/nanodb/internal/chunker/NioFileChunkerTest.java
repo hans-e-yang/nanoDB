@@ -2,6 +2,8 @@ package org.nanodb.internal.chunker;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.nanodb.internal.pager.Pager;
+import org.nanodb.internal.pager.NioFilePager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -18,10 +20,10 @@ public class NioFileChunkerTest extends ChunkerTest {
     private static int maxChunks = 4096;
 
     @Override
-    protected Chunker createChunker(int chunkSize) {
+    protected Pager createChunker(int chunkSize) {
         try {
             this.chunkSize = chunkSize;
-            return new NioFileChunker(testfile, chunkSize, maxChunks);
+            return new NioFilePager(testfile, chunkSize, maxChunks);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -32,7 +34,7 @@ public class NioFileChunkerTest extends ChunkerTest {
     public void tearDown() {
         super.tearDown();
         try {
-            ((NioFileChunker)this.chunker).close();
+            ((NioFilePager)this.chunker).close();
             Files.deleteIfExists(Paths.get(testfile));
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -42,14 +44,14 @@ public class NioFileChunkerTest extends ChunkerTest {
     @Test
     public void testLoadExistingBitmap() {
         try {
-            int chunkId = chunker.createNewChunk();
+            int chunkId = chunker.createNewPage();
             String message = "Hello World!";
-            chunker.updateChunk(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
+            chunker.updatePage(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
 
-            ((NioFileChunker)chunker).close();
+            ((NioFilePager)chunker).close();
 
-            this.chunker = new NioFileChunker(testfile, chunkSize, maxChunks);
-            byte[] chunk = chunker.getChunk(chunkId);
+            this.chunker = new NioFilePager(testfile, chunkSize, maxChunks);
+            byte[] chunk = chunker.getPage(chunkId);
             String newMessage = new String(chunk, 0, message.length(), StandardCharsets.US_ASCII);
 
             assertEquals(message, newMessage);
@@ -61,22 +63,22 @@ public class NioFileChunkerTest extends ChunkerTest {
     @Test
     public void testExistingFileGeometryWinsOverConstructorArguments() throws IOException {
         int chunkId;
-        NioFileChunker first = new NioFileChunker("test-nio-geometry.ndb", 8192, 1024);
+        NioFilePager first = new NioFilePager("test-nio-geometry.ndb", 8192, 1024);
         try {
-            chunkId = first.createNewChunk();
-            first.updateChunk(chunkId, 0, "geometry".getBytes(StandardCharsets.US_ASCII));
-            assertEquals(8192, first.getChunkSize());
+            chunkId = first.createNewPage();
+            first.updatePage(chunkId, 0, "geometry".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(8192, first.getPageSize());
             assertEquals(1024, first.getMaxChunks());
         } finally {
             first.close();
         }
 
-        NioFileChunker reopened = new NioFileChunker("test-nio-geometry.ndb", 4096, 4096);
+        NioFilePager reopened = new NioFilePager("test-nio-geometry.ndb", 4096, 4096);
         try {
             // The file's header, not the arguments, decides the geometry
-            assertEquals(8192, reopened.getChunkSize());
+            assertEquals(8192, reopened.getPageSize());
             assertEquals(1024, reopened.getMaxChunks());
-            assertEquals("geometry", new String(reopened.getChunk(chunkId), 0, 8, StandardCharsets.US_ASCII));
+            assertEquals("geometry", new String(reopened.getPage(chunkId), 0, 8, StandardCharsets.US_ASCII));
         } finally {
             reopened.close();
             Files.deleteIfExists(Paths.get("test-nio-geometry.ndb"));
@@ -88,7 +90,7 @@ public class NioFileChunkerTest extends ChunkerTest {
         Path file = Paths.get("test-nio-badmagic.ndb");
         Files.write(file, new byte[4096]);
         try {
-            assertThrows(IOException.class, () -> new NioFileChunker(file.toString(), 4096, 4096));
+            assertThrows(IOException.class, () -> new NioFilePager(file.toString(), 4096, 4096));
         } finally {
             Files.deleteIfExists(file);
         }
@@ -97,12 +99,12 @@ public class NioFileChunkerTest extends ChunkerTest {
     @Test
     public void testRejectsTruncatedFile() throws IOException {
         Path file = Paths.get("test-nio-truncated.ndb");
-        NioFileChunker chunker = new NioFileChunker(file.toString(), 4096, 4096);
+        NioFilePager chunker = new NioFilePager(file.toString(), 4096, 4096);
         chunker.close();
 
         Files.write(file, new byte[32]); // shorter than the 64-byte header
         try {
-            assertThrows(IOException.class, () -> new NioFileChunker(file.toString(), 4096, 4096));
+            assertThrows(IOException.class, () -> new NioFilePager(file.toString(), 4096, 4096));
         } finally {
             Files.deleteIfExists(file);
         }
