@@ -1,4 +1,4 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.chunker.exceptions;
 
 import org.nanodb.internal.exception.NanoDBException;
 
