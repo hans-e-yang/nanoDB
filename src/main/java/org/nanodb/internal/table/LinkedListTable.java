@@ -184,7 +184,10 @@ public class LinkedListTable extends InternalTable {
                 }
             }
 
-            node.updateNode(kept);
+            // Only rewrite nodes that actually lost rows
+            if (kept.size() != node.getRecords().size()) {
+                node.updateNode(kept);
+            }
             node = node.getNext();
         }
 
@@ -204,6 +207,7 @@ public class LinkedListTable extends InternalTable {
         // Loop through all chunks
         while (node != null) {
             List<Map<String, Object>> newRows = new ArrayList<>();
+            boolean changed = false;
 
             // Loop through all the rows
             for (Map<String, Object> row : node.getRecords()) {
@@ -212,12 +216,16 @@ public class LinkedListTable extends InternalTable {
                 if (updated < limit && condition.accept(comparer)) {
                     newRows.add(updateFunction.apply(row));
                     updated++;
+                    changed = true;
                 } else {
                     newRows.add(row);
                 }
             }
 
-            node.updateNode(newRows);
+            // Only rewrite nodes that had a row updated
+            if (changed) {
+                node.updateNode(newRows);
+            }
             node = node.getNext();
         }
 
