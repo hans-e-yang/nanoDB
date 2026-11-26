@@ -18,7 +18,7 @@ import org.nanodb.utils.Writer;
 public class PagerHeader {
     static final byte[] MAGIC = {'N', 'A', 'N', 'O', 'D', 'B', 0, 0};
     static final int VERSION = 1;
-    static final int HEADER_SIZE = 64;
+    public static final int HEADER_SIZE = 4096;
 
     private static final BytesType MAGIC_TYPE = new BytesType(MAGIC.length);
     private static final Int32Type INT32 = new Int32Type();
@@ -28,16 +28,12 @@ public class PagerHeader {
     private final int pageSize;
 
     private PagerHeader(int pageSize) {
-        this.pageSize = pageSize;
-    }
-
-    /** Header for a brand-new file. */
-    public static PagerHeader create(int pageSize) {
         if (pageSize < 4096) {
             throw new IllegalArgumentException("pageSize must be at least 4096");
         }
-        return new PagerHeader(pageSize);
+        this.pageSize = pageSize;
     }
+
 
     /** Reads and validates the header at position 0. */
     public static PagerHeader read(FileChannel file) throws IOException {
@@ -77,7 +73,7 @@ public class PagerHeader {
     public static PagerHeader initialize(FileChannel file, int pageSize) throws IOException {
         try {
             if (file.size() == 0) {
-                var header = PagerHeader.create(pageSize);
+                var header = new PagerHeader(pageSize);
                 header.writeTo(file);
                 return header;
             } else {

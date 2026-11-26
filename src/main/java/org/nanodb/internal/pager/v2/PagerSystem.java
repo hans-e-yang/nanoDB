@@ -27,7 +27,6 @@ public class PagerSystem extends Pager {
     private PagerHeader header;
 
     private Map<Integer, Page> dirtyPages = new HashMap<>();
-    private int pageSize;
 
     
     public PagerSystem(String filePath, int pageSize) throws IOException {
@@ -44,9 +43,13 @@ public class PagerSystem extends Pager {
         this.pageSize = header.getPageSize();
     }
 
+    private int toFileOffset(int id) {
+        // Includes header and bitmap.
+        return PagerHeader.HEADER_SIZE + id * pageSize;
+    }
+
     private Page loadFromFile(int id) throws InvalidPageIdException, IOException {
-        var fileOffset = (1 + id) * pageSize;
-        var buffer = NioUtil.readFully(file, fileOffset, pageSize);
+        var buffer = NioUtil.readFully(file, toFileOffset(id), pageSize);
         return new Page(id, buffer);
     }
     
@@ -58,6 +61,7 @@ public class PagerSystem extends Pager {
 
     @Override
     public Page readPage(int id) throws InvalidPageIdException, IOException {
+        if (id < 0) throw new InvalidPageIdException("Page IDs cannot be negative.");
         if (dirtyPages.containsKey(id)) {
             return dirtyPages.get(id);
         }
