@@ -3,8 +3,6 @@ package org.nanodb.internal.pager;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 
-import java.io.IOException;
-
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 public abstract class Pager {
@@ -25,10 +23,10 @@ public abstract class Pager {
      * @throws InvalidPageIdException ID of Chunk doesn't exist or is deleted
      * @return Contents of the chunk
      */
-    public abstract byte[] getPage(int id) throws InvalidPageIdException, IOException;
+    public abstract byte[] getPage(int id) throws InvalidPageIdException;
 
     /** Reads a page together with a cursor for primitive reads and writes. */
-    public Page readPage(int id) throws InvalidPageIdException, IOException {
+    public Page readPage(int id) throws InvalidPageIdException {
         return new Page(id, getPage(id));
     }
 
@@ -84,7 +82,7 @@ public abstract class Pager {
      * Returns the first ID to use
      * @return The ID of the initial chunk
      */
-    public byte[] getInitialPage() throws IOException {return getPage(getInitialPageId());};
+    public byte[] getInitialPage() {return getPage(getInitialPageId());};
 
 
     /**

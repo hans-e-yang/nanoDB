@@ -1,8 +1,6 @@
 package org.nanodb.internal.pager.v2;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Paths;
@@ -15,6 +13,7 @@ import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.PagerIOException;
 import org.nanodb.utils.NioUtil;
 
 /**
@@ -43,27 +42,32 @@ public class PagerSystem extends Pager {
         this.pageSize = header.getPageSize();
     }
 
-    private int toFileOffset(int id) {
+    private long toFileOffset(int id) {
         // Includes header and bitmap.
-        return PagerHeader.HEADER_SIZE + id * pageSize;
+        return (long) PagerHeader.HEADER_SIZE + (long) id * pageSize;
     }
 
-    private Page loadFromFile(int id) throws InvalidPageIdException, IOException {
-        var buffer = NioUtil.readFully(file, toFileOffset(id), pageSize);
-        return new Page(id, buffer);
+    private Page loadFromFile(int id) throws InvalidPageIdException {
+        try {
+            var buffer = NioUtil.readFully(file, toFileOffset(id), pageSize);
+            return new Page(id, buffer);
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to read page " + id, e);
+        }
     }
     
 
     @Override
-    public byte[] getPage(int id) throws InvalidPageIdException, IOException {
+    public byte[] getPage(int id) throws InvalidPageIdException {
         return readPage(id).getData();
     }
 
     @Override
-    public Page readPage(int id) throws InvalidPageIdException, IOException {
+    public Page readPage(int id) throws InvalidPageIdException {
         if (id < 0) throw new InvalidPageIdException("Page IDs cannot be negative.");
-        if (dirtyPages.containsKey(id)) {
-            return dirtyPages.get(id);
+        Page dirty = dirtyPages.get(id);
+        if (dirty != null) {
+            return dirty.seek(0);
         }
 
         return loadFromFile(id);
