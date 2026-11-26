@@ -86,11 +86,19 @@ public class LinkedListTable extends InternalTable {
             );
         }
 
+        /** Writes this node's header, leaving it empty and unlinked from any next node. */
+        public void initialize() {
+            nextPtr = 0;
+            updateNode(List.of());
+        }
+
         public LinkedListNode createNewNode() {
             nextPtr = chunker.createNewPage();
             // Update the ptr in the underlying data
             chunker.updatePage(this.currentId, 0, int32.toBytes(nextPtr));
-            return getNext();
+            LinkedListNode next = getNext();
+            next.initialize();
+            return next;
         }
 
         public void deleteNode() {
@@ -108,6 +116,8 @@ public class LinkedListTable extends InternalTable {
         this.chunker = chunker;
         this.startingBlockId = newChunkId;
         this.recordType = recordType;
+        // Write the root node's header instead of relying on zero-filled pages
+        new LinkedListNode(chunker, recordType, newChunkId).initialize();
     }
 
     @Override
@@ -274,11 +284,15 @@ public class LinkedListTable extends InternalTable {
     }
 
     public void clear() {
-        // Unlike delete, clear totally destroys all allocated chunks
+        // Unlike delete, clear frees the extra nodes. The root page stays allocated:
+        // it is the table's location, and startingBlockId would dangle without it.
         LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
-        while (node != null) {
-            node.deleteNode();
-            node = node.getNext();
+        LinkedListNode next = node.getNext();
+        node.initialize();
+        while (next != null) {
+            LinkedListNode after = next.getNext();
+            next.deleteNode();
+            next = after;
         }
     }
 }

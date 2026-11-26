@@ -143,6 +143,14 @@ public class LinkedListTableTest {
         // Now clear the table; this should walk through nodes using getNext()
         // and invoke deleteNode() on each. It should not throw.
         table.clear();
+
+        // The table must still be usable afterwards: the root page is its location.
+        assertEquals(0, table.select(new TrueCondition(), 100).size());
+
+        table.insert(List.of(row(7)));
+        List<Map<String, Object>> afterClear = table.select(new TrueCondition(), 100);
+        assertEquals(1, afterClear.size());
+        assertEquals(7, afterClear.get(0).get("v"));
     }
 
     @Test

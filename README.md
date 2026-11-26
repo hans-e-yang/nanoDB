@@ -82,6 +82,8 @@ try (MyDatabase db = new MyDatabase("myapp.db")) {
 
 **For detailed ORM usage, see [ORM_USER_GUIDE.md](ORM_USER_GUIDE.md)**
 
+**Runnable example:** [src/main/java/org/nanodb/demo/OrmDemo.java](src/main/java/org/nanodb/demo/OrmDemo.java) — `mvn compile && java -cp target/classes org.nanodb.demo.OrmDemo`
+
 ### Building from Source
 See [COMPILATION_GUIDE.md](COMPILATION_GUIDE.md) for instructions on compiling both JAR files.
 
