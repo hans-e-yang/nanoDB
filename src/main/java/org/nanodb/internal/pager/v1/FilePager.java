@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.BitSet;
 
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;

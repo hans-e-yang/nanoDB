@@ -23,21 +23,21 @@ public class DatabaseIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FilePager chunker;
+    private FilePager pager;
     private Database db;
     
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("db_integration.db").toString();
-        chunker = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+        pager = new FilePager(dbFile, 4096, 1000);
+        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
         db = new Database(factory);
     }
     
     @AfterEach
     void tearDown() throws Exception {
-        if (chunker != null) {
-            chunker.close();
+        if (pager != null) {
+            pager.close();
         }
     }
     
@@ -94,10 +94,10 @@ public class DatabaseIntegrationTest {
         
         // Close and reopen
         String dbFile = tempDir.resolve("db_integration.db").toString();
-        chunker.close();
+        pager.close();
         
-        chunker = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+        pager = new FilePager(dbFile, 4096, 1000);
+        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
         db = new Database(factory);
         
         // Verify table and data exist

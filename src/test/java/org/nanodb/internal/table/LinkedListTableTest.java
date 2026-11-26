@@ -2,7 +2,7 @@ package org.nanodb.internal.table;
 
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v1.SimpleMapChunker;
+import org.nanodb.internal.pager.v1.SimpleMapPager;
 import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
@@ -31,9 +31,9 @@ public class LinkedListTableTest {
 
     @Test
     public void selectThrowsOnNullCondition() {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         assertThrows(MissingWhereConditionException.class,
             () -> table.select(null, 10));
@@ -41,9 +41,9 @@ public class LinkedListTableTest {
 
     @Test
     public void deleteThrowsOnNullCondition() {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         assertThrows(MissingWhereConditionException.class,
             () -> table.delete(null, 10));
@@ -51,9 +51,9 @@ public class LinkedListTableTest {
 
     @Test
     public void updateThrowsOnNullCondition() {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         assertThrows(MissingWhereConditionException.class,
             () -> table.update(null, row -> row, 10));
@@ -78,9 +78,9 @@ public class LinkedListTableTest {
 
         @Test
     public void selectFromEmptyTable() throws MissingWhereConditionException{
-        SimpleMapChunker chunker = new SimpleMapChunker(24);
+        SimpleMapPager pager = new SimpleMapPager(24);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
         // No inserts - table is empty
         // The while loop condition (node.getRecords()) returns empty list
         List<Map<String, Object>> results = table.select(new TrueCondition(), 100);
@@ -90,9 +90,9 @@ public class LinkedListTableTest {
     // ONE iteration - Single row, loop executes once
     @Test
     public void selectSingleRow() throws MissingWhereConditionException {
-        SimpleMapChunker chunker = new SimpleMapChunker(24);
+        SimpleMapPager pager = new SimpleMapPager(24);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
         table.insert(List.of(row(42)));  // Insert 1 row
         
         List<Map<String, Object>> results = table.select(new TrueCondition(), 100);
@@ -102,9 +102,9 @@ public class LinkedListTableTest {
     @Test
     public void insertCreatesSecondNodeAndTraversalUsesGetNext() throws MissingWhereConditionException {
         // Use a very small chunk size so each node can hold only a few rows.
-        SimpleMapChunker chunker = new SimpleMapChunker(24);
+        SimpleMapPager pager = new SimpleMapPager(24);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         // Insert many rows so that:
         // - The initial node fills up in the first while-loop
@@ -129,9 +129,9 @@ public class LinkedListTableTest {
 
      @Test
     public void clearDeletesAllNodes() throws MissingWhereConditionException {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         // Populate with some data (creating at least one node with rows).
         List<Map<String, Object>> values = new ArrayList<>();
@@ -155,9 +155,9 @@ public class LinkedListTableTest {
 
     @Test
     public void deleteAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws MissingWhereConditionException {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         List<Map<String, Object>> values = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
@@ -183,9 +183,9 @@ public class LinkedListTableTest {
 
     @Test
     public void updateAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws MissingWhereConditionException {
-        SimpleMapChunker chunker = new SimpleMapChunker(64);
+        SimpleMapPager pager = new SimpleMapPager(64);
         StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
 
         List<Map<String, Object>> values = new ArrayList<>();
         for (int i = 0; i < 20; i++) {

@@ -2,7 +2,7 @@ package org.nanodb.orm;
 
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.v2.NioFilePager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
@@ -23,16 +23,16 @@ public class NanoDb implements AutoCloseable {
     private static final int MAX_CHUNKS = 32768; // 32768 bits of chunks -> 4kb used for bitmap
     // Max db size = 2 * 30 == 1gb
 
-    private Pager chunker;
+    private Pager pager;
     private TableFactory tableFactory;
     private Db db;
 
     // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
-        // chunker etcetc here.
-        chunker = new NioFilePager(filename, CHUNK_SIZE, MAX_CHUNKS);
+        // pager etcetc here.
+        pager = new NioFilePager(filename, CHUNK_SIZE, MAX_CHUNKS);
         try {
-            tableFactory = new LinkedListTableFactory(chunker);
+            tableFactory = new LinkedListTableFactory(pager);
             db = new Database(tableFactory);
 
             // If db not initialized, initialize db?
@@ -77,9 +77,9 @@ public class NanoDb implements AutoCloseable {
             }
             // Migrations ====
         } catch (Exception e) {
-            // Close the chunker to release file handles if an exception occurs during setup
+            // Close the pager to release file handles if an exception occurs during setup
             try {
-                chunker.close();
+                pager.close();
             } catch (IOException ignored) {
                 // Suppress any exception during cleanup
             }
@@ -94,8 +94,8 @@ public class NanoDb implements AutoCloseable {
      */
     @Override
     public void close() throws IOException {
-        if (chunker != null) {
-            chunker.close();
+        if (pager != null) {
+            pager.close();
         }
     }
 

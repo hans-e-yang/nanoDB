@@ -26,7 +26,7 @@ public class FrontendBackendIntegrationTest {
     @TempDir
     Path tempDir;
 
-    private FilePager chunker;
+    private FilePager pager;
     private Database db;
     private ByteArrayOutputStream outputStream;
     private PrintStream originalOut;
@@ -34,8 +34,8 @@ public class FrontendBackendIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("frontend_test.db").toString();
-        chunker = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+        pager = new FilePager(dbFile, 4096, 1000);
+        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
         db = new Database(factory);
 
         outputStream = new ByteArrayOutputStream();
@@ -46,8 +46,8 @@ public class FrontendBackendIntegrationTest {
     @AfterEach
     void tearDown() throws Exception {
         System.setOut(originalOut);
-        if (chunker != null) {
-            chunker.close();
+        if (pager != null) {
+            pager.close();
         }
     }
 

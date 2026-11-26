@@ -2,7 +2,7 @@ package org.nanodb.internal.chunker;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.v2.NioFilePager;
 
 import java.io.IOException;

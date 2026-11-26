@@ -12,13 +12,13 @@ import java.util.BitSet;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.NoMorePageAvailableException;
 import org.nanodb.utils.Bits;
 
 /**
- * File-backed chunker built on {@link FileChannel} positional I/O.
+ * File-backed pager built on {@link FileChannel} positional I/O.
  *
  * <p>Unlike {@link FilePager}, every read and write passes an explicit file
  * position, so there is no shared seek pointer: concurrent calls do not

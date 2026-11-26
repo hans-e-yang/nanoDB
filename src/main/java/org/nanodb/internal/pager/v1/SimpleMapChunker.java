@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 public class SimpleMapChunker extends Pager {

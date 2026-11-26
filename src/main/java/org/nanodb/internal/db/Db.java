@@ -12,9 +12,9 @@ import java.util.List;
 public abstract class Db {
     protected TableFactory tableFactory;
 
-    // Constructor to initialize the database with a specified chunker.
+    // Constructor to initialize the database with a specified pager.
     //
-    // @param chunker the chunker used for handling data storage and management
+    // @param pager the pager used for handling data storage and management
     public Db(TableFactory factory) {
         this.tableFactory = factory;
     }

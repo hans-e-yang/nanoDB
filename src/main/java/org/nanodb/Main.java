@@ -36,10 +36,10 @@ public class Main {
         System.out.println("Type 'exit' or 'quit' to exit");
         System.out.println();
 
-        NioFilePager chunker = null;
+        NioFilePager pager = null;
         try {
-            chunker = new NioFilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
-            LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+            pager = new NioFilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
+            LinkedListTableFactory factory = new LinkedListTableFactory(pager);
             Db db = new Database(factory);
             
             runREPL(db);
@@ -48,9 +48,9 @@ public class Main {
             System.err.println("Error initializing database: " + e.getMessage());
             System.exit(1);
         } finally {
-            if (chunker != null) {
+            if (pager != null) {
                 try {
-                    chunker.close();
+                    pager.close();
                 } catch (IOException e) {
                     System.err.println("Error closing database: " + e.getMessage());
                 }

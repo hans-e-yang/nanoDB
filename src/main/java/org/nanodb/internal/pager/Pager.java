@@ -1,4 +1,4 @@
-package org.nanodb.internal.pager.v1;
+package org.nanodb.internal.pager;
 
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
@@ -89,7 +89,7 @@ public abstract class Pager {
     }
 
     /**
-     * Closes this chunker and releases any associated system resources.
+     * Closes this pager and releases any associated system resources.
      * The default implementation does nothing.
      * @throws java.io.IOException if an I/O error occurs
      */
