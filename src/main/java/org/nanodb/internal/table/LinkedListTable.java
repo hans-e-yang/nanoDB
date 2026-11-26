@@ -1,15 +1,15 @@
 package org.nanodb.internal.table;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
+import org.nanodb.internal.pager.Page;
 import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.condition.visitor.ValueVisitor;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
-import org.nanodb.utils.Reader;
-import org.nanodb.utils.ByteExtensions;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,26 +35,24 @@ public class LinkedListTable extends InternalTable {
 
     private static class LinkedListNode {
         private static final Int32Type int32 = new Int32Type();
-        private final int currentId;
+        private final Page page;
         private int nextPtr;
         private final List<Map<String, Object>> records;
 
         private final Pager pager;
         private final StructType recordType;
 
-        public LinkedListNode(Pager pager, StructType recordType, int blockId) {
-            this.currentId = blockId;
+        public LinkedListNode(Pager pager, StructType recordType, int blockId) throws IOException {
             this.pager = pager;
             this.recordType = recordType;
+            this.page = pager.readPage(blockId);
 
-            byte[] chunk = pager.getPage(blockId);
-            Reader reader = new Reader(chunk);
-            nextPtr = reader.read(int32);
-            int recordCount = reader.read(int32);
+            nextPtr = page.read(int32);
+            int recordCount = page.read(int32);
             records = new ArrayList<>();
 
             for (int i = 0; i < recordCount; i++) {
-                records.add(reader.read(recordType));
+                records.add(page.read(recordType));
             }
         }
 
@@ -72,18 +70,15 @@ public class LinkedListTable extends InternalTable {
                 throw new IllegalArgumentException("Too many data to write in a single chunk!");
             }
 
-            // Rewrite the current chunk
-            
-            List<byte[]> data = new ArrayList<>();
-            data.add(int32.toBytes(this.nextPtr));
-            data.add(int32.toBytes(newRecords.size()));
-            for (Map<String, Object> row : newRecords) data.add(recordType.toBytes(row));
+            // Rewrite the current page header and records
+            page.seek(0)
+                    .write(int32, this.nextPtr)
+                    .write(int32, newRecords.size());
+            for (Map<String, Object> row : newRecords) {
+                page.write(recordType, row);
+            }
 
-            pager.updatePage(
-                this.currentId, 
-                0, 
-                ByteExtensions.concat(data)
-            );
+            pager.updatePage(page);
         }
 
         /** Writes this node's header, leaving it empty and unlinked from any next node. */
@@ -94,15 +89,15 @@ public class LinkedListTable extends InternalTable {
 
         public LinkedListNode createNewNode() {
             nextPtr = pager.createNewPage();
-            // Update the ptr in the underlying data
-            pager.updatePage(this.currentId, 0, int32.toBytes(nextPtr));
+            page.seek(0).write(int32, nextPtr);
+            pager.updatePage(page);
             LinkedListNode next = getNext();
             next.initialize();
             return next;
         }
 
         public void deleteNode() {
-            pager.deletePage(this.currentId);
+            pager.deletePage(page.getId());
         }
 
         public int getCapacity() {

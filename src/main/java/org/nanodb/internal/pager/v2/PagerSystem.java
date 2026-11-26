@@ -1,55 +1,68 @@
 package org.nanodb.internal.pager.v2;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.Buffer;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.HashMap;
+import java.util.Map;
 
+import org.nanodb.internal.pager.Page;
 import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.utils.NioUtil;
 
+/**
+ * Pager system v2: 
+ */
 public class PagerSystem extends Pager {
-    private final FileChannel channel;
+    private final FileChannel file;
     private PagerAllocator alloc;
     private PagerReader read;
     private PagerHeader header;
 
-    
-    public PagerSystem(String filePath, int chunkSize) throws IOException {
-        super(chunkSize);
+    private Map<Integer, Page> dirtyPages = new HashMap<>();
+    private int pageSize;
 
-        channel = FileChannel.open(
+    
+    public PagerSystem(String filePath, int pageSize) throws IOException {
+        super(pageSize);
+
+        file = FileChannel.open(
             Paths.get(filePath),
             StandardOpenOption.CREATE,
             StandardOpenOption.READ,
             StandardOpenOption.WRITE
         );
 
-        try {
-            if (channel.size() == 0) {
-                header = PagerHeader.create(this.pageSize);
-                header.writeTo(channel);
-            } else {
-                header = PagerHeader.read(channel);
-                this.pageSize = header.getPageSize(); // the file wins over the constructor argument
-            }
-        } catch (IOException | RuntimeException e) {
-            try {
-                channel.close();
-            } catch (IOException ignored) {
-                // the original failure is what matters
-            }
-            throw e;
-        }
+        header = PagerHeader.initialize(file, pageSize);
+        this.pageSize = header.getPageSize();
+    }
+
+    private Page loadFromFile(int id) throws InvalidPageIdException, IOException {
+        var fileOffset = (1 + id) * pageSize;
+        var buffer = NioUtil.readFully(file, fileOffset, pageSize);
+        return new Page(id, buffer);
     }
     
 
     @Override
-    public byte[] getPage(int id) throws InvalidPageIdException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'getPage'");
+    public byte[] getPage(int id) throws InvalidPageIdException, IOException {
+        return readPage(id).getData();
+    }
+
+    @Override
+    public Page readPage(int id) throws InvalidPageIdException, IOException {
+        if (dirtyPages.containsKey(id)) {
+            return dirtyPages.get(id);
+        }
+
+        return loadFromFile(id);
     }
 
     @Override
@@ -77,5 +90,8 @@ public class PagerSystem extends Pager {
         throw new UnsupportedOperationException("Unimplemented method 'getInitialPageId'");
     }
 
-    
+    @Override
+    public void close() throws IOException {
+        file.close();
+    }
 }

@@ -26,19 +26,17 @@ public class PagerHeader {
     private static final BytesType RESERVED_TYPE = new BytesType(RESERVED.length);
 
     private final int pageSize;
-    private int lsn;
 
-    private PagerHeader(int pageSize, int lsn) {
+    private PagerHeader(int pageSize) {
         this.pageSize = pageSize;
-        this.lsn;
     }
 
     /** Header for a brand-new file. */
-    public static PagerHeader create(int pageSize, int lsn) {
+    public static PagerHeader create(int pageSize) {
         if (pageSize < 4096) {
             throw new IllegalArgumentException("pageSize must be at least 4096");
         }
-        return new PagerHeader(pageSize, lsn);
+        return new PagerHeader(pageSize);
     }
 
     /** Reads and validates the header at position 0. */
@@ -47,14 +45,13 @@ public class PagerHeader {
             throw new IOException("Truncated NanoDB file: " + file.size() + " bytes is smaller than the header");
         }
 
-        ByteBuffer buffer = ByteBuffer.allocate(HEADER_SIZE);
+        var buffer = ByteBuffer.allocate(HEADER_SIZE);
         NioUtil.readFully(file, buffer, 0);
 
-        Reader reader = new Reader(buffer.array());
+        var reader = new Reader(buffer.array());
         byte[] magic = reader.read(MAGIC_TYPE);
         int version = reader.read(INT32);
         int pageSize = reader.read(INT32);
-        int lsn = reader.read(INT32);
 
         if (!Arrays.equals(MAGIC, magic)) {
             throw new IOException("Not a NanoDB file: bad magic");
@@ -63,29 +60,48 @@ public class PagerHeader {
             throw new IOException("Unsupported NanoDB file version " + version + ", expected " + VERSION);
         }
 
-        return new PagerHeader(pageSize, lsn);
+        return new PagerHeader(pageSize);
     }
 
     public int getPageSize() {
         return pageSize;
     }
 
-    public int getLsn() {
-        return lsn;
-    };
+    /** 
+     * Initializes the header for the DB, reading from the current file if exists or creating a header otherwise
+     * @param file
+     * @param pageSize
+     * @return
+     * @throws IOException
+     */
+    public static PagerHeader initialize(FileChannel file, int pageSize) throws IOException {
+        try {
+            if (file.size() == 0) {
+                var header = PagerHeader.create(pageSize);
+                header.writeTo(file);
+                return header;
+            } else {
+                return PagerHeader.read(file);
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                file.close();
+            } catch (IOException ignored) {
+                // the original failure is what matters
+            }
+            throw e;
+        }
+    }
+
 
     /** Writes the header at position 0. */
     public void writeTo(FileChannel file) throws IOException {
-        Writer writer = new Writer();
+        var writer = new Writer();
         writer.write(MAGIC_TYPE, MAGIC);
         writer.write(INT32, VERSION);
         writer.write(INT32, pageSize);
         writer.write(RESERVED_TYPE, RESERVED);
 
         NioUtil.writeFully(file, ByteBuffer.wrap(writer.array()), 0);
-    }
-
-    public void writeLsn(FileChannel file) throws IOException {
-        Writer writer = new Writer()
     }
 }

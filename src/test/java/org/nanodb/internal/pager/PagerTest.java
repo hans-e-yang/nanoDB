@@ -7,6 +7,7 @@ import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
+import org.nanodb.internal.primitives.Int32Type;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
@@ -97,6 +98,20 @@ public abstract class PagerTest {
         assertThrows(PageDataTooLargeException.class, () -> {
             pager.updatePage(chunkId, 5, new byte[chunkSize+1]); // Data exceeds chunk size
         });
+    }
+
+    @Test
+    public void testPageWrapperReadWrite() {
+        int chunkId = pager.createNewPage();
+        Page page = pager.readPage(chunkId);
+        page.seek(0)
+                .write(new Int32Type(), 11)
+                .write(new Int32Type(), 22);
+        pager.updatePage(page);
+
+        Page readBack = pager.readPage(chunkId);
+        assertEquals(11, readBack.read(new Int32Type()).intValue());
+        assertEquals(22, readBack.read(new Int32Type()).intValue());
     }
 
     @Test

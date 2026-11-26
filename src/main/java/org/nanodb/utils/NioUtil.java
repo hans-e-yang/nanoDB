@@ -28,6 +28,17 @@ public final class NioUtil {
         }
     }
 
+    /** Reads exactly {@code size} bytes into {@code buffer}, starting at {@code position}. */
+    public static ByteBuffer readFully(FileChannel channel, long position, int size) throws IOException {
+        var buffer = ByteBuffer.allocate(size);
+        readFully(channel, buffer, position);
+        return buffer;
+    }
+
+    public static ByteBuffer readFully(FileChannel channel, int size) throws IOException {
+        return readFully(channel, 0, size);
+    }
+
     /** Writes all of {@code buffer} at {@code position}. */
     public static void writeFully(FileChannel channel, ByteBuffer buffer, long position) throws IOException {
         long pos = position;
