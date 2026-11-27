@@ -27,7 +27,7 @@ public class PagerHeader {
 
     private final int pageSize;
 
-    private PagerHeader(int pageSize) {
+    public PagerHeader(int pageSize) {
         if (pageSize < 4096) {
             throw new IllegalArgumentException("pageSize must be at least 4096");
         }

@@ -19,7 +19,7 @@ public class PagerHeaderTest {
         Path file = dir.resolve("header.ndb");
         try (FileChannel channel = FileChannel.open(file,
                 StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            PagerHeader.create(8192).writeTo(channel);
+            (new PagerHeader(8192)).writeTo(channel);
             assertEquals(8192, PagerHeader.read(channel).getPageSize());
         }
     }

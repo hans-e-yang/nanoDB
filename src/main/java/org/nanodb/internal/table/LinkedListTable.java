@@ -42,7 +42,7 @@ public class LinkedListTable extends InternalTable {
         private final Pager pager;
         private final StructType recordType;
 
-        public LinkedListNode(Pager pager, StructType recordType, int blockId) throws IOException {
+        public LinkedListNode(Pager pager, StructType recordType, int blockId) {
             this.pager = pager;
             this.recordType = recordType;
             this.page = pager.readPage(blockId);
