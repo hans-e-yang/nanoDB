@@ -3,7 +3,7 @@ package org.nanodb.orm;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.pager.Pager;
-import org.nanodb.internal.pager.v2.NioFilePager;
+import org.nanodb.internal.pager.v2.PagerSystem;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
@@ -19,9 +19,7 @@ import java.util.*;
 public class NanoDb implements AutoCloseable {
 
     // Default settings of this DB
-    private static final int CHUNK_SIZE = 32768; // 32Kib chunks
-    private static final int MAX_CHUNKS = 32768; // 32768 bits of chunks -> 4kb used for bitmap
-    // Max db size = 2 * 30 == 1gb
+    private static final int CHUNK_SIZE = 4096; // 4Kib chunks
 
     private Pager pager;
     private TableFactory tableFactory;
@@ -30,7 +28,7 @@ public class NanoDb implements AutoCloseable {
     // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
         // pager etcetc here.
-        pager = new NioFilePager(filename, CHUNK_SIZE, MAX_CHUNKS);
+        pager = new PagerSystem(filename, CHUNK_SIZE);
         try {
             tableFactory = new LinkedListTableFactory(pager);
             db = new Database(tableFactory);
