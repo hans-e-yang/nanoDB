@@ -2,18 +2,17 @@ package org.nanodb.internal.pager.v2;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.util.Arrays;
 
 import org.nanodb.internal.primitives.BytesType;
 import org.nanodb.internal.primitives.Int32Type;
-import org.nanodb.utils.NioUtil;
-import org.nanodb.utils.Reader;
-import org.nanodb.utils.Writer;
 
 /**
  * Fixed-size on-disk header for {@link PagerSystem}: magic, version, page size, then zero-filled reserve.
  * The stored page size wins over the constructor argument when the file already exists.
+ *
+ * <p>This class only converts between bytes and header fields; {@link PageIO}
+ * owns the actual file I/O so header changes can go through WAL/doublewrite.</p>
  */
 public class PagerHeader {
     static final byte[] MAGIC = {'N', 'A', 'N', 'O', 'D', 'B', 0, 0};
@@ -34,20 +33,15 @@ public class PagerHeader {
         this.pageSize = pageSize;
     }
 
-
-    /** Reads and validates the header at position 0. */
-    public static PagerHeader read(FileChannel file) throws IOException {
-        if (file.size() < HEADER_SIZE) {
-            throw new IOException("Truncated NanoDB file: " + file.size() + " bytes is smaller than the header");
+    /** Parses and validates header bytes read by {@link PageIO#readHeader()}. */
+    public static PagerHeader fromBytes(ByteBuffer bytes) throws IOException {
+        if (bytes.limit() < HEADER_SIZE) {
+            throw new IOException("Truncated NanoDB header: " + bytes.limit() + " bytes");
         }
 
-        var buffer = ByteBuffer.allocate(HEADER_SIZE);
-        NioUtil.readFully(file, buffer, 0);
-
-        var reader = new Reader(buffer.array());
-        byte[] magic = reader.read(MAGIC_TYPE);
-        int version = reader.read(INT32);
-        int pageSize = reader.read(INT32);
+        byte[] magic = MAGIC_TYPE.fromBytes(bytes, 0);
+        int version = INT32.fromBytes(bytes, MAGIC.length);
+        int pageSize = INT32.fromBytes(bytes, MAGIC.length + Integer.BYTES);
 
         if (!Arrays.equals(MAGIC, magic)) {
             throw new IOException("Not a NanoDB file: bad magic");
@@ -55,49 +49,23 @@ public class PagerHeader {
         if (version != VERSION) {
             throw new IOException("Unsupported NanoDB file version " + version + ", expected " + VERSION);
         }
+        if (pageSize < 4096) {
+            throw new IOException("Corrupt NanoDB header: pageSize " + pageSize);
+        }
 
         return new PagerHeader(pageSize);
     }
 
+    public ByteBuffer toBuffer() {
+        ByteBuffer buffer = ByteBuffer.allocate(HEADER_SIZE);
+        MAGIC_TYPE.writeBytes(buffer, 0, MAGIC);
+        INT32.writeBytes(buffer, MAGIC.length, VERSION);
+        INT32.writeBytes(buffer, MAGIC.length + Integer.BYTES, pageSize);
+        RESERVED_TYPE.writeBytes(buffer, MAGIC.length + 2 * Integer.BYTES, RESERVED);
+        return buffer;
+    }
+
     public int getPageSize() {
         return pageSize;
-    }
-
-    /** 
-     * Initializes the header for the DB, reading from the current file if exists or creating a header otherwise
-     * @param file
-     * @param pageSize
-     * @return
-     * @throws IOException
-     */
-    public static PagerHeader initialize(FileChannel file, int pageSize) throws IOException {
-        try {
-            if (file.size() == 0) {
-                var header = new PagerHeader(pageSize);
-                header.writeTo(file);
-                return header;
-            } else {
-                return PagerHeader.read(file);
-            }
-        } catch (IOException | RuntimeException e) {
-            try {
-                file.close();
-            } catch (IOException ignored) {
-                // the original failure is what matters
-            }
-            throw e;
-        }
-    }
-
-
-    /** Writes the header at position 0. */
-    public void writeTo(FileChannel file) throws IOException {
-        var writer = new Writer();
-        writer.write(MAGIC_TYPE, MAGIC);
-        writer.write(INT32, VERSION);
-        writer.write(INT32, pageSize);
-        writer.write(RESERVED_TYPE, RESERVED);
-
-        NioUtil.writeFully(file, ByteBuffer.wrap(writer.array()), 0);
     }
 }

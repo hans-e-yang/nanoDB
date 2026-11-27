@@ -10,9 +10,12 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class PageTest {
 
@@ -51,5 +54,31 @@ public class PageTest {
             page.seek(0);
             assertEquals(99, page.read(new Int32Type()).intValue());
         }
+    }
+
+    @Test
+    public void mergedDirtySortsJoinsAndDeduplicatesRanges() {
+        Page page = new Page(1, ByteBuffer.allocate(64));
+
+        page.writeBytes(20, new byte[8]);   // [20, 28)
+        page.writeBytes(0, new byte[4]);    // [0, 4)
+        page.writeBytes(24, new byte[8]);   // [24, 32) overlaps
+        page.writeBytes(4, new byte[4]);    // [4, 8) adjacent to [0, 4)
+        page.writeByte(31, (byte) 1);       // [31, 32) inside [24, 32)
+
+        List<int[]> ranges = page.mergedDirty();
+        assertEquals(2, ranges.size());
+        assertArrayEquals(new int[]{0, 8}, ranges.get(0));
+        assertArrayEquals(new int[]{20, 32}, ranges.get(1));
+
+        page.clearDirty();
+        assertTrue(page.mergedDirty().isEmpty());
+        assertEquals(0, page.getPosition()); // merging must not move the cursor
+    }
+
+    @Test
+    public void mergedDirtyIsEmptyWithoutWrites() {
+        Page page = new Page(1, ByteBuffer.allocate(16));
+        assertTrue(page.mergedDirty().isEmpty());
     }
 }

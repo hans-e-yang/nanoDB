@@ -2,11 +2,6 @@ package org.nanodb.internal.pager.v2;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
-import java.util.Map;
 
 import org.nanodb.internal.pager.Page;
 import org.nanodb.internal.pager.Pager;
@@ -14,48 +9,78 @@ import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 import org.nanodb.internal.pager.exceptions.PagerIOException;
-import org.nanodb.utils.NioUtil;
+import org.nanodb.internal.pager.v2.io.PageIO;
 
 /**
- * Pager system v2: 
+ * Pager service: thin coordination of {@link PageIO}, {@link PagerHeader},
+ * and allocation. All file access belongs to {@link PageIO}.
+ *
+ * <p>Writes land in the page's in-memory buffer. {@link PageIO#commit()} records
+ * the accumulated byte-range diffs in the WAL; {@link PageIO#sync()} writes the
+ * full pages back to the data file.</p>
  */
 public class PagerSystem extends Pager {
-    private final FileChannel file;
-    private PagerAllocator alloc;
-    private PagerReader read;
+    private final PageIO reader;
+    private final PagerAllocator alloc;
     private PagerHeader header;
 
-    private Map<Integer, Page> dirtyPages = new HashMap<>();
-
-    
     public PagerSystem(String filePath, int pageSize) throws IOException {
         super(pageSize);
 
-        file = FileChannel.open(
-            Paths.get(filePath),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.READ,
-            StandardOpenOption.WRITE
-        );
-
-        header = PagerHeader.initialize(file, pageSize);
-        this.pageSize = header.getPageSize();
-    }
-
-    private long toFileOffset(int id) {
-        // Includes header and bitmap.
-        return (long) PagerHeader.HEADER_SIZE + (long) id * pageSize;
-    }
-
-    private Page loadFromFile(int id) throws InvalidPageIdException {
+        reader = new PageIO(filePath);
         try {
-            var buffer = NioUtil.readFully(file, toFileOffset(id), pageSize);
-            return new Page(id, buffer);
-        } catch (IOException e) {
-            throw new PagerIOException("Failed to read page " + id, e);
+            // Link the headers with the page reader
+            ByteBuffer headerBytes = reader.readHeader();
+            if (headerBytes == null) {
+                header = new PagerHeader(pageSize);
+                reader.writeHeader(header.toBuffer());
+            } else {
+                header = PagerHeader.fromBytes(headerBytes);
+            }
+
+            // Sets page size from header as source of truth
+            this.pageSize = header.getPageSize();
+            reader.setPageSize(this.pageSize);
+            alloc = new PagerAllocator(this);
+        } catch (IOException | RuntimeException e) {
+            try {
+                reader.close();
+            } catch (IOException ignored) {
+                // the original failure is what matters
+            }
+            throw e;
         }
     }
-    
+
+    boolean hasPage(int id) {
+        try {
+            return reader.hasPage(id);
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to check page " + id, e);
+        }
+    }
+
+    boolean isLoaded(int id) {
+        return reader.isLoaded(id);
+    }
+
+    /** Creates an in-memory zero page and marks it dirty so it reaches the data file on sync. */
+    Page newPage(int id) {
+        Page page = new Page(id, ByteBuffer.allocate(pageSize), reader);
+        reader.markDirty(page);
+        return page;
+    }
+
+    Page readOrCreatePage(int id) {
+        if (reader.isLoaded(id) || hasPage(id)) {
+            return readPage(id);
+        }
+        return newPage(id);
+    }
+
+    PagerAllocator allocator() {
+        return alloc;
+    }
 
     @Override
     public byte[] getPage(int id) throws InvalidPageIdException {
@@ -65,41 +90,59 @@ public class PagerSystem extends Pager {
     @Override
     public Page readPage(int id) throws InvalidPageIdException {
         if (id < 0) throw new InvalidPageIdException("Page IDs cannot be negative.");
-        Page dirty = dirtyPages.get(id);
-        if (dirty != null) {
-            return dirty.seek(0);
-        }
 
-        return loadFromFile(id);
+        try {
+            return reader.readPage(id);
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to read page " + id, e);
+        }
     }
 
     @Override
     public int createNewPage() {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'createNewPage'");
+        return alloc.createPage();
     }
 
     @Override
     public void deletePage(int id) throws InvalidPageIdException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'deletePage'");
+        alloc.deletePage(id);
     }
 
     @Override
     public void updatePage(int id, int startPosition, byte[] data)
             throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'updatePage'");
+        if (startPosition < 0 || startPosition >= pageSize) {
+            throw new PagePositionOutOfBoundsException("StartPosition is outside of page bounds.");
+        }
+        if ((long) startPosition + data.length > pageSize) {
+            throw new PageDataTooLargeException("Data given writes over the page end.");
+        }
+
+        readPage(id).seek(startPosition).writeBytes(data);
+    }
+
+    @Override
+    public void updatePage(Page page) {
+        reader.markDirty(page);
     }
 
     @Override
     public int getInitialPageId() {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'getInitialPageId'");
+        return alloc.getInitialPageId();
+    }
+
+    @Override
+    public void commit() throws IOException {
+        reader.commit();
     }
 
     @Override
     public void close() throws IOException {
-        file.close();
+        try {
+            reader.commit();
+            reader.sync();
+        } finally {
+            reader.close();
+        }
     }
 }
