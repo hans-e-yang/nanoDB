@@ -1,5 +1,6 @@
 package org.nanodb.internal.primitives;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 public class VarCharType implements DataType<String> {
@@ -12,35 +13,41 @@ public class VarCharType implements DataType<String> {
     public int getLength() {return length;}
 
     @Override
-    public String fromBytes(byte[] bytes, int offset) {
-        // Explicit bounds check to produce predictable ArrayIndexOutOfBoundsException
-        if (offset < 0 || offset + length > bytes.length) {
-            throw new ArrayIndexOutOfBoundsException(
-                    "Requested range offset=" + offset + ", length=" + length + " exceeds array length=" + bytes.length);
-        }
-        return new String(bytes, offset, length, StandardCharsets.UTF_8).trim(); // Convert bytes to String
+    public String fromBytes(ByteBuffer bytes, int offset) {
+        checkBounds(bytes, offset);
+        byte[] data = new byte[length];
+        ByteBuffer source = bytes.duplicate();
+        source.position(offset);
+        source.get(data);
+        return new String(data, StandardCharsets.UTF_8).trim();
     }
 
     @Override
-    public byte[] toBytes(String data) {
-        byte[] byteArray = new byte[length]; // Create a byte array of specified length
+    public void writeBytes(ByteBuffer bytes, int offset, String data) {
+        checkBounds(bytes, offset);
 
-        // Convert the String to bytes
         byte[] stringBytes = data.getBytes(StandardCharsets.UTF_8);
+        int copied = Math.min(stringBytes.length, length);
 
-        // Copy the string bytes to the byte array, respecting the specified length
-        int bytesToCopy = Math.min(stringBytes.length, length);
-        System.arraycopy(stringBytes, 0, byteArray, 0, bytesToCopy);
-
-        // If the string is shorter than the specified length, the rest will be filled with 0s
-        return byteArray;
+        ByteBuffer target = bytes.duplicate();
+        target.position(offset);
+        target.put(stringBytes, 0, copied);
+        for (int i = copied; i < length; i++) {
+            target.put((byte) 0);
+        }
     }
 
     @Override
     public int byteSize() {
-        return length; // Fixed size
+        return length;
     }
 
+    private void checkBounds(ByteBuffer bytes, int offset) {
+        if (offset < 0 || offset + length > bytes.limit()) {
+            throw new ArrayIndexOutOfBoundsException(
+                    "Requested range offset=" + offset + ", length=" + length + " exceeds buffer limit=" + bytes.limit());
+        }
+    }
 
     @Override
     public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}

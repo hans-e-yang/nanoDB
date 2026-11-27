@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class PageTest {
 
@@ -28,13 +29,9 @@ public class PageTest {
     }
 
     @Test
-    public void worksWithDirectBuffer() {
-        Page page = new Page(1, ByteBuffer.allocateDirect(16));
-
-        page.write(new Int32Type(), 7);
-        page.seek(0);
-
-        assertEquals(7, page.read(new Int32Type()).intValue());
+    public void rejectsDirectBuffer() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Page(1, ByteBuffer.allocateDirect(16)));
     }
 
     @Test

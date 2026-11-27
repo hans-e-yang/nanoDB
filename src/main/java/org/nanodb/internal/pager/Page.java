@@ -18,6 +18,9 @@ public class Page {
     }
 
     public Page(int id, ByteBuffer buffer) {
+        if (!buffer.hasArray()) {
+            throw new IllegalArgumentException("Page requires an array-backed buffer");
+        }
         this.id = id;
         this.buffer = buffer;
         this.buffer.position(0);
@@ -54,14 +57,10 @@ public class Page {
         if (buffer.remaining() < size) {
             throw new IllegalArgumentException("Reading " + size + " bytes past the end of page " + id);
         }
-        if (buffer.hasArray()) {
-            T value = type.fromBytes(buffer.array(), buffer.arrayOffset() + buffer.position());
-            buffer.position(buffer.position() + size);
-            return value;
-        }
-        byte[] bytes = new byte[size];
-        buffer.get(bytes);
-        return type.fromBytes(bytes, 0);
+
+        T value = type.fromBytes(buffer, buffer.position());
+        buffer.position(buffer.position() + size);
+        return value;
     }
 
     /**
@@ -71,19 +70,12 @@ public class Page {
      */
     public <T> Page write(DataType<T> type, T value) {
         int size = type.byteSize();
-        byte[] bytes = type.toBytes(value);
-        if (bytes.length > size) {
-            throw new IllegalArgumentException("Type " + type.getClass().getSimpleName()
-                    + " produced " + bytes.length + " bytes, expected at most " + size);
-        }
         if (buffer.remaining() < size) {
             throw new IllegalArgumentException("Writing " + size + " bytes past the end of page " + id);
         }
 
-        buffer.put(bytes);
-        for (int i = bytes.length; i < size; i++) {
-            buffer.put((byte) 0);
-        }
+        type.writeBytes(buffer, buffer.position(), value);
+        buffer.position(buffer.position() + size);
         return this;
     }
 }

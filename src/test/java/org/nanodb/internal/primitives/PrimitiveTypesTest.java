@@ -71,11 +71,11 @@ public class PrimitiveTypesTest {
         // byteSize should be length * element.byteSize()
         assertEquals(4 * elt.byteSize(), arrType.byteSize());
 
-        // If the provided list has fewer elements than length, toBytes should only
-        // encode the provided elements
+        // A short list is zero-padded to the declared array length.
         List<Integer> shortData = Arrays.asList(10, 20);
         byte[] bytes = arrType.toBytes(shortData);
-        assertEquals(shortData.size() * elt.byteSize(), bytes.length);
+        assertEquals(arrType.byteSize(), bytes.length);
+        assertEquals(Arrays.asList(10, 20, 0, 0), arrType.fromBytes(bytes, 0));
     }
 
     @Test
