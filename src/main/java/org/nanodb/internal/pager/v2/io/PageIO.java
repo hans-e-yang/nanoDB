@@ -26,6 +26,7 @@ import org.nanodb.utils.NioUtil;
 public class PageIO implements AutoCloseable {
     /** underlying .db file */
     private final FileChannel file;
+    private final DoubleWrite doubleWrite;
     private long fileSize;
 
     // PageHeader
@@ -38,57 +39,6 @@ public class PageIO implements AutoCloseable {
     private final Map<Integer, Page> dirtyPages = new HashMap<>();
 
     private int pageSize;
-
-    /** Returns the raw header bytes, or {@code null} when the file is new. */
-    private ByteBuffer readHeader() throws IOException {
-        long size = file.size();
-        if (size == 0) {
-            return null;
-        }
-        if (size < PageHeader.HEADER_SIZE) {
-            throw new IOException("Truncated NanoDB file: " + size + " bytes is smaller than the header");
-        }
-
-        ByteBuffer buffer = ByteBuffer.allocate(PageHeader.HEADER_SIZE);
-        NioUtil.readFully(file, buffer, 0);
-        return buffer;
-    }
-
-    /** Writes the header directly */
-    private void writeHeader(PageHeader pageHeader) throws IOException {
-        var header = pageHeader.toBuffer();
-        if (header.capacity() < PageHeader.HEADER_SIZE) {
-            throw new IllegalArgumentException("Header must be " + PageHeader.HEADER_SIZE + " bytes");
-        }
-
-        NioUtil.writeFully(file, header.rewind(), fileSize);
-        file.force(true); // the header has no WAL record; make it durable before pages reference it
-        updateFileSize();
-    }
-
-
-    /**
-     * Reads the page from the db file, wrapping it around NanoDB runtime exception
-     * @param id - id of a page
-     * @return
-     * @throws NanoDBException - thrown when catastrophic failure of db file read
-     */
-    private ByteBuffer _readPage(int id) throws NanoDBException {
-        try {
-            return NioUtil.readFully(file, pageOffset(id), pageSize);
-        } catch (IOException e) {
-            throw new PagerIOException("Failed to read page " + id, e);
-        }
-    }
-
-    /**
-     * Returns Actual Byte offset of the db file given the page id
-     * @param id - page id
-     * @return - File byte offset
-     */
-    private long pageOffset(int id) {
-        return (long) PageHeader.HEADER_SIZE + (long) id * pageSize;
-    }
 
     public PageIO(String filePath, int pageSize) throws IOException {
         file = FileChannel.open(
@@ -105,7 +55,8 @@ public class PageIO implements AutoCloseable {
 
         // Sets page size from header as source of truth
         this.pageSize = header.getPageSize();
-            
+
+        doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
         walWriter = new WalWriter(Paths.get(filePath + ".wal"));
         updateFileSize();
     }
@@ -150,8 +101,7 @@ public class PageIO implements AutoCloseable {
     }
 
 
-    /**
-     * Appends every page's unlogged diff ranges to the WAL and forces it.
+    /** Appends every page's unlogged diff ranges to the WAL and forces it.
      * Since the system is single threaded, no concurrent transactions can happen.
      * This commit will therefore push all dirty pages into the WAL.
      *
@@ -160,22 +110,12 @@ public class PageIO implements AutoCloseable {
      * a failed WAL write can simply be retried.</p>
      */
     public void commit() throws IOException {
-        // wal will contain a single transaction.
-        // the wal log will then return a nice LOG object for disaster recoveryi 
-        boolean wrote = false;
-        for (Page page : dirtyPages.values()) {
-            List<int[]> ranges = page.mergedDirty();
-            if (ranges.isEmpty()) {
-                continue;
-            }
-            walWriter.append(txn, page.getId(), page.getBuffer(), ranges);
-            wrote = true;
-        }
-        if (!wrote) {
-            return;
-        }
+        // each wal entry will contain a single transaction.
+        // the wal log will then return a nice LOG object for disaster recovery
+        walWriter.append(dirtyPages.values());
 
-        walWriter.force();
+        // Optimization: let os decide when to force writes
+        // walWriter.force();
 
         // Clean the page diffs since they are recorded in the WAL
         for (Page page : dirtyPages.values()) {
@@ -187,32 +127,29 @@ public class PageIO implements AutoCloseable {
      * Writes every cached page in full and forces the data file. Call only
      * between transactions: writing a page that still belongs to an open
      * transaction would persist uncommitted bytes.
+     *
+     * <p>The dirty pages are first written as full images to a doublewrite file
+     * and forced. Only then are they written to their real locations, so a torn
+     * data page can be recovered from the doublewrite copy. The doublewrite file
+     * is cleared after the data file is forced.</p>
      */
     public void sync() throws IOException {
+        if (dirtyPages.isEmpty()) {
+            return;
+        }
+
+        doubleWrite.write(dirtyPages.values());
+
         for (Page page : dirtyPages.values()) {
-            write(pageOffset(page.getId()), page.getBuffer().duplicate().clear());
+            ByteBuffer pageData = page.getBuffer().duplicate().clear();
+            pageData.limit(pageSize);
+            NioUtil.writeFully(file, pageData, pageOffset(page.getId()));
         }
         file.force(true);
+        updateFileSize();
+
+        doubleWrite.write(List.of());
         dirtyPages.clear();
-    }
-
-    public void writePage(int id, byte[] data) throws IOException {
-        writePage(id, 0, data);
-    }
-
-    public void writePage(int id, int startPosition, byte[] data) throws IOException {
-        if (startPosition < 0 || (long) startPosition + data.length > pageSize) {
-            throw new IllegalArgumentException("Write outside page " + id);
-        }
-        write(pageOffset(id) + startPosition, data);
-    }
-
-    public void clearPage(int id) throws IOException {
-        write(pageOffset(id), new byte[pageSize]);
-    }
-
-    public boolean hasPage(int id) throws IOException {
-        return file.size() >= pageOffset(id) + pageSize;
     }
 
     @Override
@@ -222,6 +159,56 @@ public class PageIO implements AutoCloseable {
         } finally {
             walWriter.close();
         }
+    }
+
+    /** Returns the raw header bytes, or {@code null} when the file is new. */
+    private ByteBuffer readHeader() throws IOException {
+        long size = file.size();
+        if (size == 0) {
+            return null;
+        }
+        if (size < PageHeader.HEADER_SIZE) {
+            throw new IOException("Truncated NanoDB file: " + size + " bytes is smaller than the header");
+        }
+
+        ByteBuffer buffer = ByteBuffer.allocate(PageHeader.HEADER_SIZE);
+        NioUtil.readFully(file, buffer, 0);
+        return buffer;
+    }
+
+    /** Writes the header directly */
+    private void writeHeader(PageHeader pageHeader) throws IOException {
+        var header = pageHeader.toBuffer();
+        if (header.capacity() < PageHeader.HEADER_SIZE) {
+            throw new IllegalArgumentException("Header must be " + PageHeader.HEADER_SIZE + " bytes");
+        }
+
+        NioUtil.writeFully(file, header.rewind(), fileSize);
+        file.force(true); // the header has no WAL record; make it durable before pages reference it
+        updateFileSize();
+    }
+
+    /**
+     * Reads the page from the db file, wrapping it around NanoDB runtime exception
+     * @param id - id of a page
+     * @return
+     * @throws NanoDBException - thrown when catastrophic failure of db file read
+     */
+    private ByteBuffer _readPage(int id) throws NanoDBException {
+        try {
+            return NioUtil.readFully(file, pageOffset(id), pageSize);
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to read page " + id, e);
+        }
+    }
+
+    /**
+     * Returns Actual Byte offset of the db file given the page id
+     * @param id - page id
+     * @return - File byte offset
+     */
+    private long pageOffset(int id) {
+        return (long) PageHeader.HEADER_SIZE + (long) id * pageSize;
     }
 
 }
