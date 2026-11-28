@@ -6,6 +6,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,6 +26,7 @@ import org.nanodb.utils.NioUtil;
  */
 public class PageIO implements AutoCloseable {
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
+    private static final int MAX_CLEAN_PAGES = 1024;
 
     /** underlying .db file */
     private final FileChannel file;
@@ -39,6 +41,14 @@ public class PageIO implements AutoCloseable {
 
     /** In-memory dirty pages cache: pages whose changes are not on disk yet. */
     private final Map<Integer, Page> dirtyPages = new HashMap<>();
+
+    /** In-memory clean pages cache, evicted LRU when full. */
+    private final Map<Integer, Page> cleanPages = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, Page> eldest) {
+            return size() > MAX_CLEAN_PAGES;
+        }
+    };
 
     private int pageSize;
 
@@ -78,7 +88,10 @@ public class PageIO implements AutoCloseable {
      * If page caching later exists, need to remove the page from the cache too 
      * @param page - Page
      */
-    public void markDirty(Page page) { dirtyPages.put(page.getId(), page); }
+    public void markDirty(Page page) {
+        cleanPages.remove(page.getId());
+        dirtyPages.put(page.getId(), page);
+    }
 
     // =======================
     // Main Functions
@@ -89,7 +102,13 @@ public class PageIO implements AutoCloseable {
      *  - if the page doesn't exist (out of file): An in-memory page will be returned but db file will remain unchanged until a commit and sync is applied <br>
     */
     public Page readPage(int id) {
-        // Read the in memory page if exists (dirty page)
+        // Read the in-memory clean page first.
+        Page clean = cleanPages.get(id);
+        if (clean != null) {
+            return clean.seek(0);
+        }
+
+        // Then an in-memory dirty page.
         Page dirty = dirtyPages.get(id);
         if (dirty != null) {
             return dirty.seek(0);
@@ -103,8 +122,10 @@ public class PageIO implements AutoCloseable {
         }
 
 
-        // Otherwise read from the file directly
-        return new Page(id, _readPage(id), this, false);
+        // Otherwise read from the file directly and cache it.
+        Page page = new Page(id, _readPage(id), this, false);
+        cleanPages.put(id, page);
+        return page;
     }
 
 
@@ -168,6 +189,11 @@ public class PageIO implements AutoCloseable {
 
         doubleWrite.write(List.of());
         walWriter.truncate();
+
+        for (Page page : dirtyPages.values()) {
+            page.clearDirty();
+            cleanPages.put(page.getId(), page);
+        }
         dirtyPages.clear();
     }
 
