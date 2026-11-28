@@ -11,7 +11,7 @@ public class PagerAllocatorTest {
 
     @Test
     public void allocatesAndFreesPages(@TempDir Path dir) throws Exception {
-        PagerSystem pager = new PagerSystem(dir.resolve("alloc.ndb").toString(), 4096);
+        PageSystem pager = new PageSystem(dir.resolve("alloc.ndb").toString(), 4096);
         try {
             PagerAllocator alloc = pager.allocator();
 
@@ -38,7 +38,7 @@ public class PagerAllocatorTest {
     public void persistsAllocationAcrossReopen(@TempDir Path dir) throws Exception {
         String file = dir.resolve("alloc-reopen.ndb").toString();
 
-        PagerSystem first = new PagerSystem(file, 4096);
+        PageSystem first = new PageSystem(file, 4096);
         int page;
         try {
             page = first.createNewPage();
@@ -46,7 +46,7 @@ public class PagerAllocatorTest {
             first.close();
         }
 
-        PagerSystem reopened = new PagerSystem(file, 4096);
+        PageSystem reopened = new PageSystem(file, 4096);
         try {
             PagerAllocator alloc = reopened.allocator();
             assertTrue(alloc.isAllocated(0));

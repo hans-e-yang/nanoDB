@@ -5,7 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
-import org.nanodb.internal.pager.Pager;
+import org.nanodb.internal.pager.v1.Pager;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 import java.nio.charset.StandardCharsets;

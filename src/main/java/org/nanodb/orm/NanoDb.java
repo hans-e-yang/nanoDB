@@ -2,8 +2,8 @@ package org.nanodb.orm;
 
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.Pager;
-import org.nanodb.internal.pager.v2.PagerSystem;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.v2.PageSystem;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
@@ -28,7 +28,7 @@ public class NanoDb implements AutoCloseable {
     // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
         // pager etcetc here.
-        pager = new PagerSystem(filename, CHUNK_SIZE);
+        pager = new PageSystem(filename, CHUNK_SIZE);
         try {
             tableFactory = new LinkedListTableFactory(pager);
             db = new Database(tableFactory);

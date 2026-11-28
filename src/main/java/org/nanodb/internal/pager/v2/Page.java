@@ -1,4 +1,4 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v2;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -20,25 +20,16 @@ public class Page {
     private final int id;
     private final ByteBuffer buffer;
     private final PageIO writer;
+    private final boolean isVirtual;
 
     /** {@code [start, end)} byte ranges touched since the last commit, in write order. */
     private final List<int[]> dirty = new ArrayList<>();
 
-    /** A page that is not attached to a pager (v1 pager and tests). */
-    public Page(int id, byte[] data) {
-        this(id, ByteBuffer.wrap(data), null);
+    public Page(int id, byte[] data, PageIO writer, boolean isVirtual) {
+        this(id, ByteBuffer.wrap(data), writer, isVirtual);
     }
 
-    /** A page that is not attached to a pager (v1 pager and tests). */
-    public Page(int id, ByteBuffer buffer) {
-        this(id, buffer, null);
-    }
-
-    public Page(int id, byte[] data, PageIO writer) {
-        this(id, ByteBuffer.wrap(data), writer);
-    }
-
-    public Page(int id, ByteBuffer buffer, PageIO writer) {
+    public Page(int id, ByteBuffer buffer, PageIO writer, boolean isVirtual) {
         if (!buffer.hasArray()) {
             throw new IllegalArgumentException("Page requires an array-backed buffer");
         }
@@ -46,6 +37,7 @@ public class Page {
         this.buffer = buffer;
         this.buffer.position(0);
         this.writer = writer;
+        this.isVirtual = isVirtual;
     }
 
     public int getId() {
@@ -56,6 +48,8 @@ public class Page {
     public ByteBuffer getBuffer() {
         return buffer;
     }
+
+    public boolean isVirtual() { return this.isVirtual; }
 
     /** Raw bytes. Only for array-backed pages; use {@link #getBuffer()} for direct buffers. */
     public byte[] getData() {

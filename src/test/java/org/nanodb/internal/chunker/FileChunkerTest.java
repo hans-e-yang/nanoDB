@@ -4,8 +4,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
-import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.v1.FilePager;
+import org.nanodb.internal.pager.v1.Pager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

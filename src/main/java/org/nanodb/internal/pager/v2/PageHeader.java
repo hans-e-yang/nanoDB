@@ -8,13 +8,13 @@ import org.nanodb.internal.primitives.BytesType;
 import org.nanodb.internal.primitives.Int32Type;
 
 /**
- * Fixed-size on-disk header for {@link PagerSystem}: magic, version, page size, then zero-filled reserve.
+ * Fixed-size on-disk header for {@link PageSystem}: magic, version, page size, then zero-filled reserve.
  * The stored page size wins over the constructor argument when the file already exists.
  *
  * <p>This class only converts between bytes and header fields; {@link PageIO}
  * owns the actual file I/O so header changes can go through WAL/doublewrite.</p>
  */
-public class PagerHeader {
+public class PageHeader {
     static final byte[] MAGIC = {'N', 'A', 'N', 'O', 'D', 'B', 0, 0};
     static final int VERSION = 1;
     public static final int HEADER_SIZE = 4096;
@@ -26,7 +26,7 @@ public class PagerHeader {
 
     private final int pageSize;
 
-    public PagerHeader(int pageSize) {
+    public PageHeader(int pageSize) {
         if (pageSize < 4096) {
             throw new IllegalArgumentException("pageSize must be at least 4096");
         }
@@ -34,7 +34,7 @@ public class PagerHeader {
     }
 
     /** Parses and validates header bytes read by {@link PageIO#readHeader()}. */
-    public static PagerHeader fromBytes(ByteBuffer bytes) throws IOException {
+    public static PageHeader fromBytes(ByteBuffer bytes) throws IOException {
         if (bytes.limit() < HEADER_SIZE) {
             throw new IOException("Truncated NanoDB header: " + bytes.limit() + " bytes");
         }
@@ -53,7 +53,7 @@ public class PagerHeader {
             throw new IOException("Corrupt NanoDB header: pageSize " + pageSize);
         }
 
-        return new PagerHeader(pageSize);
+        return new PageHeader(pageSize);
     }
 
     public ByteBuffer toBuffer() {

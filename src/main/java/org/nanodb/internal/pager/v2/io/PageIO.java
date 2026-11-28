@@ -9,12 +9,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.nanodb.internal.pager.Page;
-import org.nanodb.internal.pager.v2.PagerHeader;
+import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.exceptions.PagerIOException;
+import org.nanodb.internal.pager.v2.Page;
+import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.utils.NioUtil;
 
 /**
- * Performs the actual file I/O for {@link org.nanodb.internal.pager.v2.PagerSystem}.
+ * Performs the actual file I/O for {@link org.nanodb.internal.pager.v2.PageSystem}.
  *
  * <p>Writes land in the in-memory page buffer. {@link #commit()} appends each
  * page's merged byte-range diff to the WAL and forces it; {@link #sync()} later
@@ -24,6 +26,10 @@ import org.nanodb.utils.NioUtil;
 public class PageIO implements AutoCloseable {
     /** underlying .db file */
     private final FileChannel file;
+    private long fileSize;
+
+    // PageHeader
+    private PageHeader header;
 
     /** WAL log manager */
     private final WalWriter walWriter;
@@ -39,62 +45,67 @@ public class PageIO implements AutoCloseable {
 
     private int pageSize;
 
-    public PageIO(String filePath) throws IOException {
+    /** Returns the raw header bytes, or {@code null} when the file is new. */
+    private ByteBuffer readHeader() throws IOException {
+        long size = file.size();
+        if (size == 0) {
+            return null;
+        }
+        if (size < PageHeader.HEADER_SIZE) {
+            throw new IOException("Truncated NanoDB file: " + size + " bytes is smaller than the header");
+        }
+
+        ByteBuffer buffer = ByteBuffer.allocate(PageHeader.HEADER_SIZE);
+        NioUtil.readFully(file, buffer, 0);
+        return buffer;
+    }
+
+    /** Writes the header directly */
+    private void writeHeader(PageHeader pageHeader) throws IOException {
+        var header = pageHeader.toBuffer();
+        if (header.capacity() < PageHeader.HEADER_SIZE) {
+            throw new IllegalArgumentException("Header must be " + PageHeader.HEADER_SIZE + " bytes");
+        }
+
+        NioUtil.writeFully(file, header.rewind(), fileSize);
+        file.force(true); // the header has no WAL record; make it durable before pages reference it
+        updateFileSize();
+    }
+
+
+    private ByteBuffer _readPage(int id) throws NanoDBException {
+        try {
+            return NioUtil.readFully(file, pageOffset(id), pageSize);
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to read page " + id, e);
+        }
+    }
+
+    public PageIO(String filePath, int pageSize) throws IOException {
         file = FileChannel.open(
                 Paths.get(filePath),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE
         );
+
+        // Initialize the header
+        ByteBuffer headerBytes = readHeader();
+        if (headerBytes == null) writeHeader(new PageHeader(pageSize));
+        else header = PageHeader.fromBytes(headerBytes);
+
+        // Sets page size from header as source of truth
+        this.pageSize = header.getPageSize();
+            
         walWriter = new WalWriter(Paths.get(filePath + ".wal"));
+        updateFileSize();
     }
 
-    /** Returns the raw header bytes, or {@code null} when the file is new. */
-    public ByteBuffer readHeader() throws IOException {
-        long size = file.size();
-        if (size == 0) {
-            return null;
-        }
-        if (size < PagerHeader.HEADER_SIZE) {
-            throw new IOException("Truncated NanoDB file: " + size + " bytes is smaller than the header");
-        }
+    public PageHeader getHeader() { return header; }
 
-        ByteBuffer buffer = ByteBuffer.allocate(PagerHeader.HEADER_SIZE);
-        NioUtil.readFully(file, buffer, 0);
-        return buffer;
-    }
+    /** Caches file.size in order not to call OS every time */
+    public void updateFileSize() throws IOException {fileSize = file.size();}
 
-    /** Writes the header through the same path as page writes. */
-    public void writeHeader(ByteBuffer header) throws IOException {
-        if (header.capacity() < PagerHeader.HEADER_SIZE) {
-            throw new IllegalArgumentException("Header must be " + PagerHeader.HEADER_SIZE + " bytes");
-        }
-
-        ByteBuffer out = header.duplicate();
-        out.position(0);
-        out.limit(PagerHeader.HEADER_SIZE);
-        write(0, out);
-        file.force(true); // the header has no WAL record; make it durable before pages reference it
-    }
-
-    public void setPageSize(int pageSize) {
-        if (pageSize < 4096) {
-            throw new IllegalArgumentException("pageSize must be at least 4096");
-        }
-        this.pageSize = pageSize;
-    }
-
-    public Page readPage(int id) throws IOException {
-        // Read the in memory page if exists (dirty page)
-        Page dirty = dirtyPages.get(id);
-        if (dirty != null) {
-            return dirty.seek(0);
-        }
-
-        // Otherwise read from the file directly
-        requirePageSize();
-        return new Page(id, NioUtil.readFully(file, pageOffset(id), pageSize), this);
-    }
 
     public void markDirty(Page page) {
         dirtyPages.put(page.getId(), page);
@@ -104,9 +115,35 @@ public class PageIO implements AutoCloseable {
         return dirtyPages.containsKey(id);
     }
 
-    public void clearDirty(int id) {
-        dirtyPages.remove(id);
+    // =======================
+    // Main Functions
+    // =======================
+    /** Reads a single page in the database.  <br>
+     * A page generally comes from the file itself, but in certain cases it might be derived from another source: <br>
+     *  - if the page has been written to (dirty): It will be read from the dirty page memory cache <br>
+     *  - if the page doesn't exist (out of file): An in-memory page will be returned but db file will remain unchanged until a commit and sync is applied <br>
+    */
+    public Page readPage(int id) {
+        // Read the in memory page if exists (dirty page)
+        Page dirty = dirtyPages.get(id);
+        if (dirty != null) {
+            return dirty.seek(0);
+        }
+
+        requirePageSize();
+
+        // Create a temporary, in memory page if id extends beyond file size
+        // This is useful for creating new pages
+        var offset = pageOffset(id);
+        if (offset >= fileSize) {
+            return new Page(id, ByteBuffer.allocate(pageSize), this, true);
+        }
+
+
+        // Otherwise read from the file directly
+        return new Page(id, _readPage(id), this, false);
     }
+
 
     /**
      * Appends every page's unlogged diff ranges to the WAL and forces it.
@@ -131,6 +168,8 @@ public class PageIO implements AutoCloseable {
         }
 
         walWriter.force();
+
+        // Clean the page diffs since they are recorded in the WAL
         for (Page page : dirtyPages.values()) {
             page.clearDirty();
         }
@@ -181,20 +220,12 @@ public class PageIO implements AutoCloseable {
     }
 
     private long pageOffset(int id) {
-        return (long) PagerHeader.HEADER_SIZE + (long) id * pageSize;
+        return (long) PageHeader.HEADER_SIZE + (long) id * pageSize;
     }
 
     private void requirePageSize() {
         if (pageSize == 0) {
             throw new IllegalStateException("pageSize has not been configured");
         }
-    }
-
-    private void write(long offset, byte[] data) throws IOException {
-        write(offset, ByteBuffer.wrap(data));
-    }
-
-    private void write(long offset, ByteBuffer data) throws IOException {
-        NioUtil.writeFully(file, data, offset);
     }
 }

@@ -7,8 +7,8 @@ import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.Pager;
-import org.nanodb.internal.pager.v2.PagerSystem;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.v2.PageSystem;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.IOException;
@@ -38,7 +38,7 @@ public class Main {
 
         Pager pager = null;
         try {
-            pager = new PagerSystem(dbFile, CHUNK_SIZE);
+            pager = new PageSystem(dbFile, CHUNK_SIZE);
             LinkedListTableFactory factory = new LinkedListTableFactory(pager);
             Db db = new Database(factory);
             

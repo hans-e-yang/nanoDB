@@ -2,6 +2,7 @@ package org.nanodb.internal.pager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.utils.NioUtil;
 

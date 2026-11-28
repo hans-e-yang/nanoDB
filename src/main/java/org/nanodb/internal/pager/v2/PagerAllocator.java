@@ -1,7 +1,11 @@
 package org.nanodb.internal.pager.v2;
 
-import org.nanodb.internal.pager.Page;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
+import org.nanodb.internal.pager.v2.io.PageIO;
 
 /**
  * Bitmap-backed page allocator. The bitmap lives in page 0 and in every
@@ -9,17 +13,25 @@ import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
  * page itself, so page 0 is always allocated.
  */
 public class PagerAllocator {
-    private final PagerSystem pager;
+    private final PageIO pager;
     private final int pagesPerBitmap;
     private final int initialPageId;
+    private final List<Page> bitmaps = new ArrayList<>();
 
-    public PagerAllocator(PagerSystem pager) {
-        this.pager = pager;
-        this.pagesPerBitmap = pager.getPageSize() * 8;
-
-        if (!exists(0)) {
-            pager.newPage(0).writeBit(0, true);
+    /** Loads all bitmaps until the page doesn't exist in disk */
+    private void loadBitmaps() {
+        var bitmapId = 0;
+        for (var page = pager.readPage(bitmapId); page.readBit(0); bitmapId += pagesPerBitmap) {
+            bitmaps.add(page);
         }
+    }
+
+    public PagerAllocator(PageIO pager) {
+        this.pager = pager;
+        this.pagesPerBitmap = pager.getHeader().getPageSize() * 8;
+
+        loadBitmaps();
+        pager.readPage(0);
 
         initialPageId = 1;
         if (!pager.readPage(0).readBit(1)) {
@@ -30,6 +42,7 @@ public class PagerAllocator {
     public int getInitialPageId() {
         return initialPageId;
     }
+
 
     public int createPage() {
         for (int chunkStart = 0; ; chunkStart += pagesPerBitmap) {
@@ -53,6 +66,11 @@ public class PagerAllocator {
         }
     }
 
+    /**
+     * Deletes page by toggling the bitmap. If page is not allocated, it is a noop.
+     * @param pageId - Page id to delete
+     * @throws InvalidPageIdException - Throws if the pageId is a bitmap ID
+     */
     public void deletePage(int pageId) throws InvalidPageIdException {
         int chunkStart = (pageId / pagesPerBitmap) * pagesPerBitmap;
         int bit = pageId - chunkStart;
@@ -60,29 +78,8 @@ public class PagerAllocator {
         if (bit == 0) {
             throw new InvalidPageIdException("Page " + pageId + " is a bitmap page.");
         }
-        if (!exists(chunkStart)) {
-            throw new InvalidPageIdException("Page " + pageId + " does not exist.");
-        }
 
         Page bitmap = pager.readPage(chunkStart);
-        if (!bitmap.readBit(bit)) {
-            throw new InvalidPageIdException("Page " + pageId + " is not allocated.");
-        }
-        bitmap.writeBit(bit, false);
-    }
-
-    public boolean isAllocated(int pageId) {
-        if (pageId < 0) {
-            return false;
-        }
-        int chunkStart = (pageId / pagesPerBitmap) * pagesPerBitmap;
-        if (!exists(chunkStart)) {
-            return false;
-        }
-        return pager.readPage(chunkStart).readBit(pageId - chunkStart);
-    }
-
-    private boolean exists(int pageId) {
-        return pager.isLoaded(pageId) || pager.hasPage(pageId);
+        if (bitmap.readBit(bit)) bitmap.writeBit(bit, false);
     }
 }

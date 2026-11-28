@@ -3,7 +3,6 @@ package org.nanodb.internal.pager.v1;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.nanodb.internal.pager.Pager;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;

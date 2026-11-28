@@ -2,7 +2,7 @@ package org.nanodb.internal.pager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.pager.v2.PagerHeader;
+import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.internal.pager.v2.io.PageIO;
 
 import java.io.IOException;
@@ -20,9 +20,9 @@ public class PagerHeaderTest {
         try {
             assertNull(reader.readHeader());
 
-            reader.writeHeader(new PagerHeader(8192).toBuffer());
+            reader.writeHeader(new PageHeader(8192).toBuffer());
 
-            assertEquals(8192, PagerHeader.fromBytes(reader.readHeader()).getPageSize());
+            assertEquals(8192, PageHeader.fromBytes(reader.readHeader()).getPageSize());
         } finally {
             reader.close();
         }
@@ -44,11 +44,11 @@ public class PagerHeaderTest {
     @Test
     public void rejectsBadMagic(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("bad-magic.ndb");
-        Files.write(file, new byte[PagerHeader.HEADER_SIZE]);
+        Files.write(file, new byte[PageHeader.HEADER_SIZE]);
 
         PageIO reader = new PageIO(file.toString());
         try {
-            assertThrows(IOException.class, () -> PagerHeader.fromBytes(reader.readHeader()));
+            assertThrows(IOException.class, () -> PageHeader.fromBytes(reader.readHeader()));
         } finally {
             reader.close();
         }
