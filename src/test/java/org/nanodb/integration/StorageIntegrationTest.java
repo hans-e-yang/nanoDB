@@ -2,10 +2,10 @@ package org.nanodb.integration;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.chunker.FileChunker;
 import org.nanodb.internal.table.LinkedListTable;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.condition.*;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Integration tests for storage layer components
- * Tests interaction between Chunker and LinkedListTable
+ * Tests interaction between Pager and LinkedListTable
  */
 @DisplayName("Storage Layer Integration Tests")
 public class StorageIntegrationTest {
@@ -23,13 +23,13 @@ public class StorageIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FileChunker chunker;
+    private FilePager pager;
     private StructType schema;
     
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("integration_test.db").toString();
-        chunker = new FileChunker(dbFile, 4096, 1000);
+        pager = new FilePager(dbFile, 4096, 1000);
         
         // Create a simple schema
         List<Pair<String, DataType<?>>> fields = Arrays.asList(
@@ -42,15 +42,15 @@ public class StorageIntegrationTest {
     
     @AfterEach
     void tearDown() throws Exception {
-        if (chunker != null) {
-            chunker.close();
+        if (pager != null) {
+            pager.close();
         }
     }
     
     @Test
-    @DisplayName("Table persists data across chunker operations")
+    @DisplayName("Table persists data across pager operations")
     void testDataPersistenceAcrossChunks() throws Exception {
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
         
         // Insert data that spans multiple chunks
         List<Map<String, Object>> largeDataset = new ArrayList<>();
@@ -72,12 +72,12 @@ public class StorageIntegrationTest {
     @Test
     @DisplayName("Table handles chunk boundary conditions correctly")
     void testChunkBoundaryConditions() throws Exception {
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
         
         // Calculate exact capacity to test boundary
         int recordSize = schema.byteSize();
         int headerSize = 8; // 4 bytes next ptr + 4 bytes count
-        int capacity = (chunker.getChunkSize() - headerSize) / recordSize;
+        int capacity = (pager.getPageSize() - headerSize) / recordSize;
         
         // Insert exactly capacity + 1 records to force new chunk creation
         List<Map<String, Object>> data = new ArrayList<>();
@@ -98,7 +98,7 @@ public class StorageIntegrationTest {
     @Test
     @DisplayName("Concurrent operations maintain data integrity")
     void testConcurrentOperations() throws Exception {
-        LinkedListTable table = new LinkedListTable(chunker, schema);
+        LinkedListTable table = new LinkedListTable(pager, schema);
         
         // Insert initial data
         List<Map<String, Object>> initial = new ArrayList<>();

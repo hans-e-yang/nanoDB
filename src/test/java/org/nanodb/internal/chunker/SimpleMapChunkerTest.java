@@ -1,8 +1,11 @@
 package org.nanodb.internal.chunker;
 
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.v1.SimpleMapChunker;
+
 public class SimpleMapChunkerTest extends ChunkerTest {
     @Override
-    protected Chunker createChunker(int chunkSize) {
+    protected Pager createChunker(int chunkSize) {
         return new SimpleMapChunker(chunkSize);
     }
 

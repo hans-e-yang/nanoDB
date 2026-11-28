@@ -1,14 +1,20 @@
-package org.nanodb.internal.chunker;
+package org.nanodb.internal.pager.v1;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.BitSet;
 
-public class FileChunker extends Chunker {
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
+import org.nanodb.internal.pager.exceptions.NoMorePageAvailableException;
+import org.nanodb.utils.serializer.*;
+
+public class FilePager extends Pager {
     private RandomAccessFile file;
     private BitSet chunkMap; // Bitmap to track allocated chunks
 
-    public FileChunker(String filePath, int chunkSize, int maxChunks) throws IOException {
+    public FilePager(String filePath, int chunkSize, int maxChunks) throws IOException {
         super(chunkSize);
 
         // Initialize the file
@@ -29,7 +35,7 @@ public class FileChunker extends Chunker {
         writeBitmapToFile();
         // Create the initial chunk 0
         // Create new chunk always gets the earliest chunk, so this will create chunk 0
-        createNewChunk();
+        createNewPage();
     }
 
     private void loadBitmap() throws IOException {
@@ -53,12 +59,12 @@ public class FileChunker extends Chunker {
     }
 
     @Override
-    public byte[] getChunk(int id) throws InvalidChunkIdException {
+    public byte[] getPage(int id) throws InvalidPageIdException {
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of Chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of Chunk doesn't exist or is deleted.");
         }
 
-        byte[] chunkData = new byte[chunkSize];
+        byte[] chunkData = new byte[pageSize];
         try {
             file.seek(getChunkOffset(id));
             file.readFully(chunkData);
@@ -69,21 +75,21 @@ public class FileChunker extends Chunker {
     }
 
     private long getChunkOffset(int id) {
-        return getChunkMapSizeBytes() + id * chunkSize; // Offset considering the bitmap header
+        return getChunkMapSizeBytes() + id * pageSize; // Offset considering the bitmap header
     }
 
     @Override
-    public int getInitialChunkId() {
+    public int getInitialPageId() {
         return 0; // Assuming the initial chunk is always ID 0
     }
 
     @Override
-    public int createNewChunk() {
+    public int createNewPage() {
         for (int i = 0; i < chunkMap.size(); i++) {
             if (!chunkMap.get(i)) { // Find a free chunk
                 chunkMap.set(i); // Mark this chunk as used
                 try {
-                    byte[] emptyChunk = new byte[chunkSize];
+                    byte[] emptyChunk = new byte[pageSize];
                     file.seek(getChunkOffset(i));
                     file.write(emptyChunk);
                     writeBitmapToFile(); // Update the bitmap in the file
@@ -93,13 +99,13 @@ public class FileChunker extends Chunker {
                 return i; // Return the ID of the new chunk
             }
         }
-        throw new NoMoreChunksAvailableException("No more chunks available."); // No available space
+        throw new NoMorePageAvailableException("No more chunks available."); // No available space
     }
 
     @Override
-    public void deleteChunk(int id) throws InvalidChunkIdException {
+    public void deletePage(int id) throws InvalidPageIdException {
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of chunk doesn't exist or is deleted.");
         }
         chunkMap.clear(id); // Mark the chunk as free
 
@@ -111,17 +117,17 @@ public class FileChunker extends Chunker {
     }
 
     @Override
-    public void updateChunk(int id, int startPosition, byte[] data)
-            throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
+    public void updatePage(int id, int startPosition, byte[] data)
+            throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
 
         if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidChunkIdException("ID of chunk doesn't exist or is deleted.");
+            throw new InvalidPageIdException("ID of chunk doesn't exist or is deleted.");
         }
-        if (startPosition < 0 || startPosition >= chunkSize) {
-            throw new ChunkPositionOutOfBoundsException("StartPosition is outside of chunk bounds.");
+        if (startPosition < 0 || startPosition >= pageSize) {
+            throw new PagePositionOutOfBoundsException("StartPosition is outside of chunk bounds.");
         }
-        if (startPosition + data.length > chunkSize) {
-            throw new ChunkDataTooLargeException("Data given writes over the chunk end.");
+        if (startPosition + data.length > pageSize) {
+            throw new PageDataTooLargeException("Data given writes over the chunk end.");
         }
 
         try {

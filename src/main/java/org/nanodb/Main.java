@@ -5,9 +5,10 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.statement.PrepareResult;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
-import org.nanodb.internal.chunker.FileChunker;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
+import org.nanodb.internal.pager.v1.FilePager;
+import org.nanodb.internal.pager.v1.Pager;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.IOException;
@@ -21,7 +22,7 @@ public class Main {
     private static final String PROMPT = "nanodb> ";
     private static final String DB_FILE = "nanodb.db";
     private static final int CHUNK_SIZE = 4096;
-    private static final int MAX_CHUNKS = 10000;
+    private static final int MAX_CHUNKS = 4096;
 
     public static void main(String[] args) {
         String dbFile = DB_FILE;
@@ -36,10 +37,10 @@ public class Main {
         System.out.println("Type 'exit' or 'quit' to exit");
         System.out.println();
 
-        FileChunker chunker = null;
+        Pager pager = null;
         try {
-            chunker = new FileChunker(dbFile, CHUNK_SIZE, MAX_CHUNKS);
-            LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+            pager = new FilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
+            LinkedListTableFactory factory = new LinkedListTableFactory(pager);
             Db db = new Database(factory);
             
             runREPL(db);
@@ -48,9 +49,9 @@ public class Main {
             System.err.println("Error initializing database: " + e.getMessage());
             System.exit(1);
         } finally {
-            if (chunker != null) {
+            if (pager != null) {
                 try {
-                    chunker.close();
+                    pager.close();
                 } catch (IOException e) {
                     System.err.println("Error closing database: " + e.getMessage());
                 }

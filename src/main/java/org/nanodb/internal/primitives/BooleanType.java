@@ -1,21 +1,21 @@
 package org.nanodb.internal.primitives;
 
+import java.nio.ByteBuffer;
+
 public class BooleanType implements DataType<Boolean> {
     @Override
-    public Boolean fromBytes(byte[] bytes, int offset) {
-        return bytes[offset] == 1;
+    public Boolean fromBytes(ByteBuffer bytes, int offset) {
+        return bytes.get(offset) == 1;
     }
 
     @Override
-    public byte[] toBytes(Boolean data) {
-        byte[] bytes = new byte[1]; // Create a byte array of length 4
-        bytes[0] = (byte) (data ? 1 : 0);
-        return bytes;
+    public void writeBytes(ByteBuffer bytes, int offset, Boolean data) {
+        bytes.put(offset, (byte) (data ? 1 : 0));
     }
 
     @Override
     public int byteSize() {
-        return 1; // 4 bytes for Int32
+        return 1;
     }
 
     @Override

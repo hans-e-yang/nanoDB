@@ -82,6 +82,8 @@ try (MyDatabase db = new MyDatabase("myapp.db")) {
 
 **For detailed ORM usage, see [ORM_USER_GUIDE.md](ORM_USER_GUIDE.md)**
 
+**Runnable example:** [src/main/java/org/nanodb/demo/OrmDemo.java](src/main/java/org/nanodb/demo/OrmDemo.java) — `mvn compile && java -cp target/classes org.nanodb.demo.OrmDemo`
+
 ### Building from Source
 See [COMPILATION_GUIDE.md](COMPILATION_GUIDE.md) for instructions on compiling both JAR files.
 
@@ -95,21 +97,21 @@ The backend system does the heavy lifting of the DB functionality, managing CRUD
 Meanwhile, the frontend provides a user friendly interface. This project has 2 interfaces, an executable with an SQL-like syntax, and a Java ORM library which Java developers can use directly on their code
 
 ## Backend
-The main backbone of the system consists of the interfaces: DB, Table, and Chunker. 
+The main backbone of the system consists of the interfaces: DB, Table, and Pager. 
 Each of this classes handle the CRUD operations of increasingly abstract data. 
 
 DB: Mainly concerns on the storage of Table definitions and pointers to the tables. 
 
 Tables: Manages the CRUD of rows, serializing it into bytes and feeding it into the next layer down
 
-Chunker: Interfaces with the underlying storage (memory/file), providing methods to read and write chunks of bytes from it.
+Pager: Interfaces with the underlying storage (memory/file), providing methods to read and write pages of bytes from it.
 
 We could also make an analogy of this system into code. 
-Chunker acts as the malloc
+Pager acts as the malloc
 
 Table acts as a Vector/Collection object
 
-DB acts as the Lexical Environment and holds the mappings of Table name, type, and object, contained inside the environment (whatever environment the chunker is interacting with) 
+DB acts as the Lexical Environment and holds the mappings of Table name, type, and object, contained inside the environment (whatever environment the pager is interacting with) 
 
 ## Additional important components
 To achieve its functionality, the Table class uses 2 crucial components:

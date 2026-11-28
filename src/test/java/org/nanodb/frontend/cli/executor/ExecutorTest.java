@@ -7,7 +7,7 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementType;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.chunker.FileChunker;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.db.Database;
@@ -38,12 +38,12 @@ public class ExecutorTest {
 	private Statement statement;
 	private ByteArrayOutputStream outputStream;
 	private PrintStream originalOut;
-	private FileChunker chunker;
+	private FilePager pager;
 
 	@BeforeEach
 	public void setUp() throws IOException {
-		chunker = new FileChunker(tempDir.resolve("test.db").toString(), 4096, 1000);
-		LinkedListTableFactory factory = new LinkedListTableFactory(chunker);
+		pager = new FilePager(tempDir.resolve("test.db").toString(), 4096, 1000);
+		LinkedListTableFactory factory = new LinkedListTableFactory(pager);
 		db = new Database(factory);
 		statement = new Statement();
 
@@ -55,8 +55,8 @@ public class ExecutorTest {
 	@AfterEach
 	public void tearDown() throws IOException {
 		System.setOut(originalOut);
-		if (chunker != null) {
-			chunker.close();
+		if (pager != null) {
+			pager.close();
 		}
 	}
 

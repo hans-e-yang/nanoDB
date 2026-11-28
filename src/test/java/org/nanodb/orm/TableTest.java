@@ -138,8 +138,19 @@ public class TableTest {
 		List<Pair<String, DataType<?>>> fields = new ArrayList<>();
 		fields.add(new Pair<>("id", new Int32Type()));
 		fields.add(new Pair<>("unknownField", new DataType<String>() {
-			@Override public byte[] toBytes(String value) { return value.getBytes(); }
-			@Override public String fromBytes(byte[] bytes, int offset) { return new String(bytes); }
+			@Override public String fromBytes(java.nio.ByteBuffer bytes, int offset) {
+				byte[] data = new byte[byteSize()];
+				java.nio.ByteBuffer source = bytes.duplicate();
+				source.position(offset);
+				source.get(data);
+				return new String(data);
+			}
+			@Override public void writeBytes(java.nio.ByteBuffer bytes, int offset, String value) {
+				byte[] data = value.getBytes();
+				java.nio.ByteBuffer target = bytes.duplicate();
+				target.position(offset);
+				target.put(data, 0, Math.min(data.length, byteSize()));
+			}
 			@Override public int byteSize() { return 100; }
 			@Override public <T2> T2 accept(DataTypeVisitor<T2> visitor) { return null; }
 		}));

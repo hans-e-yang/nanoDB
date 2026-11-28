@@ -71,8 +71,8 @@ public class ReaderTest {
 	@DisplayName("Reads custom 1-byte DataType sequentially then overflows on extra read")
 	void readCustomOneByteType() {
 		DataType<Byte> oneByteType = new DataType<>() {
-			@Override public Byte fromBytes(byte[] bytes, int offset) { return bytes[offset]; }
-			@Override public byte[] toBytes(Byte data) { return new byte[]{data}; }
+			@Override public Byte fromBytes(java.nio.ByteBuffer bytes, int offset) { return bytes.get(offset); }
+			@Override public void writeBytes(java.nio.ByteBuffer bytes, int offset, Byte data) { bytes.put(offset, data); }
 			@Override public int byteSize() { return 1; }
 			@Override public <T2> T2 accept(org.nanodb.internal.primitives.DataTypeVisitor<T2> visitor) { return null; }
 		};

@@ -3,6 +3,10 @@ package org.nanodb.internal.chunker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
+import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
@@ -10,9 +14,9 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 public abstract class ChunkerTest {
-    protected Chunker chunker;
+    protected Pager chunker;
 
-    protected abstract Chunker createChunker(int chunkSize);
+    protected abstract Pager createChunker(int chunkSize);
     private final int chunkSize = 4096;
 
     @BeforeEach
@@ -27,81 +31,81 @@ public abstract class ChunkerTest {
     @Test
     public void testCreateNewChunk() {
         // Should not throw.
-        int chunkId = chunker.createNewChunk();
-        chunker.getChunk(chunkId);
+        int chunkId = chunker.createNewPage();
+        chunker.getPage(chunkId);
     }
 
     @Test
     public void testGetInitialChunk() {
-        byte[] initialChunk = chunker.getInitialChunk();
+        byte[] initialChunk = chunker.getInitialPage();
         assertNotNull(initialChunk);
     }
 
     @Test
-    public void testGetChunk() throws InvalidChunkIdException {
-        int chunkId = chunker.createNewChunk();
-        byte[] chunkData = chunker.getChunk(chunkId);
+    public void testGetChunk() throws InvalidPageIdException {
+        int chunkId = chunker.createNewPage();
+        byte[] chunkData = chunker.getPage(chunkId);
         assertNotNull(chunkData);
         assertEquals(chunkSize, chunkData.length);
     }
 
     @Test
     public void testGetChunkInvalidId() {
-        assertThrows(InvalidChunkIdException.class, () -> {
-            chunker.getChunk(999); // Non-existing ID
+        assertThrows(InvalidPageIdException.class, () -> {
+            chunker.getPage(999); // Non-existing ID
         });
     }
 
     @Test
-    public void testDeleteChunk() throws InvalidChunkIdException {
-        int chunkId = chunker.createNewChunk();
-        chunker.deleteChunk(chunkId); // Should not throw an exception
-        assertThrows(InvalidChunkIdException.class, () -> {
-            chunker.getChunk(chunkId); // Now it should throw an exception
+    public void testDeleteChunk() throws InvalidPageIdException {
+        int chunkId = chunker.createNewPage();
+        chunker.deletePage(chunkId); // Should not throw an exception
+        assertThrows(InvalidPageIdException.class, () -> {
+            chunker.getPage(chunkId); // Now it should throw an exception
         });
     }
 
     @Test
-    public void testUpdateChunk() throws InvalidChunkIdException, ChunkPositionOutOfBoundsException, ChunkDataTooLargeException {
-        int chunkId = chunker.createNewChunk();
+    public void testUpdateChunk() throws InvalidPageIdException, PagePositionOutOfBoundsException, PageDataTooLargeException {
+        int chunkId = chunker.createNewPage();
         byte[] data = new byte[this.chunkSize];
         new Random().nextBytes(data);
-        chunker.updateChunk(chunkId, 0, data); // Should not throw an exception
-        byte[] chunkData = chunker.getChunk(chunkId);
+        chunker.updatePage(chunkId, 0, data); // Should not throw an exception
+        byte[] chunkData = chunker.getPage(chunkId);
         assertArrayEquals(data, chunkData);
     }
 
     @Test
     public void testUpdateChunkInvalidId() {
-        assertThrows(InvalidChunkIdException.class, () -> {
-            chunker.updateChunk(999, 0, new byte[]{1, 2}); // Non-existing ID
+        assertThrows(InvalidPageIdException.class, () -> {
+            chunker.updatePage(999, 0, new byte[]{1, 2}); // Non-existing ID
         });
     }
 
     @Test
-    public void testUpdateChunkPositionOutOfBounds() throws InvalidChunkIdException {
-        int chunkId = chunker.createNewChunk();
-        assertThrows(ChunkPositionOutOfBoundsException.class, () -> {
-            chunker.updateChunk(chunkId, chunkSize+1, new byte[]{1}); // Start position is out of bounds
+    public void testUpdateChunkPositionOutOfBounds() throws InvalidPageIdException {
+        int chunkId = chunker.createNewPage();
+        assertThrows(PagePositionOutOfBoundsException.class, () -> {
+            chunker.updatePage(chunkId, chunkSize+1, new byte[]{1}); // Start position is out of bounds
         });
     }
 
     @Test
-    public void testUpdateChunkDataTooLarge() throws InvalidChunkIdException {
-        int chunkId = chunker.createNewChunk();
-        chunker.updateChunk(chunkId, 0, new byte[10]); // Create a chunk with size 10
-        assertThrows(ChunkDataTooLargeException.class, () -> {
-            chunker.updateChunk(chunkId, 5, new byte[chunkSize+1]); // Data exceeds chunk size
+    public void testUpdateChunkDataTooLarge() throws InvalidPageIdException {
+        int chunkId = chunker.createNewPage();
+        chunker.updatePage(chunkId, 0, new byte[10]); // Create a chunk with size 10
+        assertThrows(PageDataTooLargeException.class, () -> {
+            chunker.updatePage(chunkId, 5, new byte[chunkSize+1]); // Data exceeds chunk size
         });
     }
 
     @Test
     public void testWriteAndRead() {
-        int chunkId = chunker.createNewChunk();
+        int chunkId = chunker.createNewPage();
         String message = "Hello World!";
-        chunker.updateChunk(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
+        chunker.updatePage(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
 
-        byte[] chunk = chunker.getChunk(chunkId);
+        byte[] chunk = chunker.getPage(chunkId);
         String newMessage = new String(chunk, 0, message.length(), StandardCharsets.US_ASCII);
 
         assertEquals(message, newMessage);

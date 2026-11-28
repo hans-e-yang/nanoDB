@@ -1,15 +1,15 @@
 package org.nanodb.internal.table;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.chunker.Chunker;
+import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.pager.v1.Page;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.condition.visitor.ValueVisitor;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
-import org.nanodb.utils.Reader;
-import org.nanodb.utils.ByteExtensions;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,38 +29,36 @@ import java.util.function.Function;
  *
  */
 public class LinkedListTable extends InternalTable {
-    private final Chunker chunker;
+    private final Pager pager;
     private final int startingBlockId;
     private final StructType recordType;
 
     private static class LinkedListNode {
         private static final Int32Type int32 = new Int32Type();
-        private final int currentId;
+        private final Page page;
         private int nextPtr;
         private final List<Map<String, Object>> records;
 
-        private final Chunker chunker;
+        private final Pager pager;
         private final StructType recordType;
 
-        public LinkedListNode(Chunker chunker, StructType recordType, int blockId) {
-            this.currentId = blockId;
-            this.chunker = chunker;
+        public LinkedListNode(Pager pager, StructType recordType, int blockId) {
+            this.pager = pager;
             this.recordType = recordType;
+            this.page = pager.readPage(blockId);
 
-            byte[] chunk = chunker.getChunk(blockId);
-            Reader reader = new Reader(chunk);
-            nextPtr = reader.read(int32);
-            int recordCount = reader.read(int32);
+            nextPtr = page.read(int32);
+            int recordCount = page.read(int32);
             records = new ArrayList<>();
 
             for (int i = 0; i < recordCount; i++) {
-                records.add(reader.read(recordType));
+                records.add(page.read(recordType));
             }
         }
 
         public LinkedListNode getNext() {
             if (nextPtr <= 0) {return null;}
-            return new LinkedListNode(chunker, recordType, nextPtr);
+            return new LinkedListNode(pager, recordType, nextPtr);
         }
 
         public List<Map<String, Object>> getRecords() {
@@ -68,46 +66,53 @@ public class LinkedListTable extends InternalTable {
         }
 
         public void updateNode(List<Map<String, Object>> newRecords) {
-            if (newRecords.size() * recordType.byteSize() + 2*int32.byteSize() > chunker.getChunkSize()) {
+            if (newRecords.size() * recordType.byteSize() + 2*int32.byteSize() > pager.getPageSize()) {
                 throw new IllegalArgumentException("Too many data to write in a single chunk!");
             }
 
-            // Rewrite the current chunk
-            
-            List<byte[]> data = new ArrayList<>();
-            data.add(int32.toBytes(this.nextPtr));
-            data.add(int32.toBytes(newRecords.size()));
-            for (Map<String, Object> row : newRecords) data.add(recordType.toBytes(row));
+            // Rewrite the current page header and records
+            page.seek(0)
+                    .write(int32, this.nextPtr)
+                    .write(int32, newRecords.size());
+            for (Map<String, Object> row : newRecords) {
+                page.write(recordType, row);
+            }
 
-            chunker.updateChunk(
-                this.currentId, 
-                0, 
-                ByteExtensions.concat(data)
-            );
+            pager.updatePage(page);
+        }
+
+        /** Writes this node's header, leaving it empty and unlinked from any next node. */
+        public void initialize() {
+            nextPtr = 0;
+            updateNode(List.of());
         }
 
         public LinkedListNode createNewNode() {
-            nextPtr = chunker.createNewChunk();
-            // Update the ptr in the underlying data
-            chunker.updateChunk(this.currentId, 0, int32.toBytes(nextPtr));
-            return getNext();
+            nextPtr = pager.createNewPage();
+            page.seek(0).write(int32, nextPtr);
+            pager.updatePage(page);
+            LinkedListNode next = getNext();
+            next.initialize();
+            return next;
         }
 
         public void deleteNode() {
-            chunker.deleteChunk(this.currentId);
+            pager.deletePage(page.getId());
         }
 
         public int getCapacity() {
-            int usableSpace = chunker.getChunkSize() - (2 * int32.byteSize());
+            int usableSpace = pager.getPageSize() - (2 * int32.byteSize());
             return usableSpace / recordType.byteSize();
         }
     }
 
-    public LinkedListTable(Chunker chunker, StructType recordType) {
-        int newChunkId = chunker.createNewChunk();
-        this.chunker = chunker;
+    public LinkedListTable(Pager pager, StructType recordType) {
+        int newChunkId = pager.createNewPage();
+        this.pager = pager;
         this.startingBlockId = newChunkId;
         this.recordType = recordType;
+        // Write the root node's header instead of relying on zero-filled pages
+        new LinkedListNode(pager, recordType, newChunkId).initialize();
     }
 
     @Override
@@ -122,12 +127,12 @@ public class LinkedListTable extends InternalTable {
 
     /**
      * Gets the table located at the starting block Id
-     * @param chunker
+     * @param pager
      * @param startingBlockId
      * @param recordType
      */
-    public LinkedListTable(Chunker chunker, int startingBlockId, StructType recordType) {
-        this.chunker = chunker;
+    public LinkedListTable(Pager pager, int startingBlockId, StructType recordType) {
+        this.pager = pager;
         this.startingBlockId = startingBlockId;
         this.recordType = recordType;
     }
@@ -138,7 +143,7 @@ public class LinkedListTable extends InternalTable {
         }
         List<Map<String, Object>> results = new ArrayList<>();
 
-        LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
+        LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
 
         // Loop through all chunks
         while (node != null) {
@@ -167,7 +172,7 @@ public class LinkedListTable extends InternalTable {
 
         // Clean all nodes, but we do not deallocate them
         // May change implementation later
-        LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
+        LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
 
         // Loop through all chunks
         while (node != null) {
@@ -184,7 +189,10 @@ public class LinkedListTable extends InternalTable {
                 }
             }
 
-            node.updateNode(kept);
+            // Only rewrite nodes that actually lost rows
+            if (kept.size() != node.getRecords().size()) {
+                node.updateNode(kept);
+            }
             node = node.getNext();
         }
 
@@ -199,11 +207,12 @@ public class LinkedListTable extends InternalTable {
 
         // Clean all nodes, but we do not deallocate them
         // May change implementation later
-        LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
+        LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
 
         // Loop through all chunks
         while (node != null) {
             List<Map<String, Object>> newRows = new ArrayList<>();
+            boolean changed = false;
 
             // Loop through all the rows
             for (Map<String, Object> row : node.getRecords()) {
@@ -212,12 +221,16 @@ public class LinkedListTable extends InternalTable {
                 if (updated < limit && condition.accept(comparer)) {
                     newRows.add(updateFunction.apply(row));
                     updated++;
+                    changed = true;
                 } else {
                     newRows.add(row);
                 }
             }
 
-            node.updateNode(newRows);
+            // Only rewrite nodes that had a row updated
+            if (changed) {
+                node.updateNode(newRows);
+            }
             node = node.getNext();
         }
 
@@ -226,7 +239,7 @@ public class LinkedListTable extends InternalTable {
 
     public void insert(List<Map<String, Object>> values) {
         // Initialization
-        LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
+        LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
         LinkedListNode lastNode = node;
         int inserted = 0;
 
@@ -266,11 +279,15 @@ public class LinkedListTable extends InternalTable {
     }
 
     public void clear() {
-        // Unlike delete, clear totally destroys all allocated chunks
-        LinkedListNode node = new LinkedListNode(this.chunker, this.recordType, this.startingBlockId);
-        while (node != null) {
-            node.deleteNode();
-            node = node.getNext();
+        // Unlike delete, clear frees the extra nodes. The root page stays allocated:
+        // it is the table's location, and startingBlockId would dangle without it.
+        LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
+        LinkedListNode next = node.getNext();
+        node.initialize();
+        while (next != null) {
+            LinkedListNode after = next.getNext();
+            next.deleteNode();
+            next = after;
         }
     }
 }

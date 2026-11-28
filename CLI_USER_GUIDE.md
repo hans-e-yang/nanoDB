@@ -351,7 +351,7 @@ INSERT INTO students (id, name) VALUES ('abc', 'John')
 
 ## Database Persistence
 
-NanoDB stores data in a file-based chunker system. The database state persists across CLI sessions, so your tables and data will be available when you restart the application.
+NanoDB stores data in a file-based pager system. The database state persists across CLI sessions, so your tables and data will be available when you restart the application.
 
 ---
 

@@ -4,6 +4,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.nanodb.internal.pager.v1.FilePager;
+import org.nanodb.internal.pager.v1.Pager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -20,10 +22,10 @@ public class FileChunkerTest extends ChunkerTest {
     private static int maxChunks = 4096;
 
     @Override
-    protected Chunker createChunker(int chunkSize) {
+    protected Pager createChunker(int chunkSize) {
         try {
             this.chunkSize = chunkSize;
-            return new FileChunker(testfile, chunkSize, maxChunks);
+            return new FilePager(testfile, chunkSize, maxChunks);
         } catch (IOException e) {
             e.printStackTrace();
             throw new RuntimeException(e);
@@ -32,7 +34,7 @@ public class FileChunkerTest extends ChunkerTest {
 
     private void closeChunker() {
         try {
-            ((FileChunker)this.chunker).close();
+            ((FilePager)this.chunker).close();
         } catch (IOException e) {
             e.printStackTrace();
             throw new RuntimeException(e);
@@ -45,7 +47,7 @@ public class FileChunkerTest extends ChunkerTest {
     public void tearDown() {
         super.tearDown();
         try {
-            ((FileChunker)this.chunker).close();
+            ((FilePager)this.chunker).close();
             Files.delete(Paths.get(testfile));
         } catch (IOException e) {
             e.printStackTrace();
@@ -56,14 +58,14 @@ public class FileChunkerTest extends ChunkerTest {
     @Test
     public void testLoadExistingBitmap() {
         try {
-            int chunkId = chunker.createNewChunk();
+            int chunkId = chunker.createNewPage();
             String message = "Hello World!";
-            chunker.updateChunk(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
+            chunker.updatePage(chunkId, 0, message.getBytes(StandardCharsets.US_ASCII));
 
             closeChunker();
 
-            this.chunker = new FileChunker(testfile, chunkSize, maxChunks);
-            byte[] chunk = chunker.getChunk(chunkId);
+            this.chunker = new FilePager(testfile, chunkSize, maxChunks);
+            byte[] chunk = chunker.getPage(chunkId);
             String newMessage = new String(chunk, 0, message.length(), StandardCharsets.US_ASCII);
 
             assertEquals(message, newMessage);
