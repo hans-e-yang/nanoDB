@@ -6,7 +6,6 @@ import java.util.BitSet;
 
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
-import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.NoMorePageAvailableException;
 import org.nanodb.utils.serializer.*;
@@ -74,24 +73,6 @@ public class FilePager extends Pager {
         }
         return chunkData;
     }
-
-    @Override
-    public Page readPage(int id) throws InvalidPageIdException {
-        if (id < 0 || id >= chunkMap.size() || !chunkMap.get(id)) {
-            throw new InvalidPageIdException("ID of Chunk doesn't exist or is deleted.");
-        }
-
-        byte[] chunkData = new byte[pageSize];
-        try {
-            file.seek(getChunkOffset(id));
-            file.readFully(chunkData);
-        } catch (IOException e) {
-            e.printStackTrace(); // Handle IOException appropriately
-        }
-        return chunkData;
-    }
-
-
 
     private long getChunkOffset(int id) {
         return getChunkMapSizeBytes() + id * pageSize; // Offset considering the bitmap header

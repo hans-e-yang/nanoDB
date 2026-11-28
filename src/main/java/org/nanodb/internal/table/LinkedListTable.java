@@ -2,7 +2,7 @@ package org.nanodb.internal.table;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.pager.v2.Page;
+import org.nanodb.internal.pager.v1.Page;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.condition.visitor.ValueVisitor;

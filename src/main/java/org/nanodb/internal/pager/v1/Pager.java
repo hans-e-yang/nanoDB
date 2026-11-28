@@ -2,7 +2,6 @@ package org.nanodb.internal.pager.v1;
 
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
-import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 public abstract class Pager {
@@ -26,7 +25,9 @@ public abstract class Pager {
     public abstract byte[] getPage(int id) throws InvalidPageIdException;
 
     /** Reads a page together with a cursor for primitive reads and writes. */
-    public abstract Page readPage(int id) throws InvalidPageIdException;
+    public Page readPage(int id) throws InvalidPageIdException {
+        return new Page(id, getPage(id));
+    }
 
     /**
      * Creates a new empty chunk, initialized to zeroes

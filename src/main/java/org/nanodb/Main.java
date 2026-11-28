@@ -7,8 +7,8 @@ import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
+import org.nanodb.internal.pager.v1.FilePager;
 import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.pager.v2.PageSystem;
 import org.nanodb.internal.tableFactory.LinkedListTableFactory;
 
 import java.io.IOException;
@@ -22,6 +22,7 @@ public class Main {
     private static final String PROMPT = "nanodb> ";
     private static final String DB_FILE = "nanodb.db";
     private static final int CHUNK_SIZE = 4096;
+    private static final int MAX_CHUNKS = 4096;
 
     public static void main(String[] args) {
         String dbFile = DB_FILE;
@@ -38,7 +39,7 @@ public class Main {
 
         Pager pager = null;
         try {
-            pager = new PageSystem(dbFile, CHUNK_SIZE);
+            pager = new FilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
             LinkedListTableFactory factory = new LinkedListTableFactory(pager);
             Db db = new Database(factory);
             
