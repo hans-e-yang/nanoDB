@@ -12,15 +12,21 @@ import java.util.zip.CRC32;
  * Append-only redo log of page byte-range diffs.
  *
  * <p>It is only written by {@link PageIO#commit()}, so every complete record is a
- * committed transaction. Record layout, big-endian:</p>
+ * committed transaction. The records are variable length consisting of the following fields:</p>
  *
  * <pre>
- * u32 totalLen    record size, including this field
- * u64 txn
- * u32 pageId
- * u32 diffsLen
+ * u32 pagesCount
+ * pages[] variable length page diffs
  * u32 crc32       over txn, pageId, diffsLen and every diff entry
- * diffs           repeated: u32 offset, u32 len, byte[len]
+ * </pre>
+ * 
+ * Each page consists of the following items:
+ * <pre>
+ * u32 pageCount
+ * boolean fullPage
+ * u32 diffsCount
+ * diffs[] variable length page diffs
+ * where diffs are repeated: u32 offset u32 length bytes[] value
  * </pre>
  *
  * <p>The CRC covers the transaction, page id and lengths too, not just the page

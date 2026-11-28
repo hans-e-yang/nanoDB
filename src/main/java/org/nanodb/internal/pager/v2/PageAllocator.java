@@ -12,7 +12,7 @@ import org.nanodb.internal.pager.v2.io.PageIO;
  * {@code pageSize * 8}th page after it. Bit 0 of each bitmap page is the bitmap
  * page itself, so page 0 is always allocated.
  */
-public class PagerAllocator {
+public class PageAllocator {
     private final PageIO pager;
     private final int pagesPerBitmap;
     private final int initialPageId;
@@ -24,9 +24,10 @@ public class PagerAllocator {
         for (var page = pager.readPage(bitmapId); page.readBit(0); bitmapId += pagesPerBitmap) {
             bitmaps.add(page);
         }
+
     }
 
-    public PagerAllocator(PageIO pager) {
+    public PageAllocator(PageIO pager) {
         this.pager = pager;
         this.pagesPerBitmap = pager.getHeader().getPageSize() * 8;
 
@@ -44,26 +45,26 @@ public class PagerAllocator {
     }
 
 
-    public int createPage() {
-        for (int chunkStart = 0; ; chunkStart += pagesPerBitmap) {
-            if (!exists(chunkStart)) {
-                Page bitmap = pager.newPage(chunkStart);
-                bitmap.writeBit(0, true);
-                bitmap.writeBit(1, true);
-                pager.newPage(chunkStart + 1);
-                return chunkStart + 1;
-            }
-
-            Page bitmap = pager.readPage(chunkStart);
+    public Page createPage() {
+        int chunkStart = 0;
+        for (Page bitmap : bitmaps) {
             for (int bit = 0; bit < pagesPerBitmap; bit++) {
                 if (!bitmap.readBit(bit)) {
                     bitmap.writeBit(bit, true);
-                    int pageId = chunkStart + bit;
-                    pager.newPage(pageId);
-                    return pageId;
+                    return pager.readPage(chunkStart + bit);
                 }
             }
+            chunkStart += pagesPerBitmap;
         }
+
+        // Every loaded bitmap is full, so this page becomes the next bitmap page.
+        Page bitmap = pager.readPage(chunkStart);
+        bitmap.writeBit(0, true);
+        bitmap.writeBit(1, true);
+        bitmaps.add(bitmap);
+
+        // Return the next page
+        return pager.readPage(chunkStart+1);
     }
 
     /**
@@ -72,6 +73,10 @@ public class PagerAllocator {
      * @throws InvalidPageIdException - Throws if the pageId is a bitmap ID
      */
     public void deletePage(int pageId) throws InvalidPageIdException {
+        if (pageId < 0) {
+            throw new InvalidPageIdException("Page IDs cannot be negative.");
+        }
+
         int chunkStart = (pageId / pagesPerBitmap) * pagesPerBitmap;
         int bit = pageId - chunkStart;
 
@@ -79,7 +84,12 @@ public class PagerAllocator {
             throw new InvalidPageIdException("Page " + pageId + " is a bitmap page.");
         }
 
-        Page bitmap = pager.readPage(chunkStart);
+        int index = chunkStart / pagesPerBitmap;
+        if (index >= bitmaps.size()) {
+            return; // no bitmap for this range, so the page was never allocated
+        }
+
+        Page bitmap = bitmaps.get(index);
         if (bitmap.readBit(bit)) bitmap.writeBit(bit, false);
     }
 }
