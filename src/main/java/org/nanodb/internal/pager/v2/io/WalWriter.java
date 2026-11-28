@@ -29,6 +29,7 @@ import org.nanodb.utils.NioUtil;
  * u32 pagesCount
  * pages[]:
  *   u32 pageId
+ *   u8  isVirtual
  *   u32 diffsCount
  *   diffs[]:
  *     u32 offset
@@ -74,6 +75,7 @@ public class WalWriter implements AutoCloseable {
                 List<int[]> ranges = page.mergedDirty();
 
                 putInt(page.getId());
+                putByte((byte) (page.isVirtual() ? 1 : 0));
                 putInt(ranges.size());
 
                 for (int[] range : ranges) {
@@ -105,6 +107,17 @@ public class WalWriter implements AutoCloseable {
     /** Makes the WAL durable. PageIO decides when to call this. */
     public void force() throws IOException {
         file.force(false);
+    }
+
+    /** Current WAL size in bytes. */
+    public long size() throws IOException {
+        return file.size();
+    }
+
+    /** Drops every WAL record. Safe only after the data file is durable. */
+    public void truncate() throws IOException {
+        file.truncate(0);
+        file.position(0);
     }
 
     /**
@@ -140,7 +153,7 @@ public class WalWriter implements AutoCloseable {
 
         try {
             int pagesCount = view.getInt();
-            if (pagesCount < 0 || pagesCount > view.remaining() / 8) {
+            if (pagesCount < 0 || pagesCount > view.remaining() / 9) {
                 return null;
             }
 
@@ -148,6 +161,7 @@ public class WalWriter implements AutoCloseable {
 
             for (int i = 0; i < pagesCount; i++) {
                 int pageId = view.getInt();
+                boolean isVirtual = view.get() != 0;
                 int diffsCount = view.getInt();
                 if (diffsCount < 0 || diffsCount > view.remaining() / 8) {
                     return null;
@@ -167,7 +181,7 @@ public class WalWriter implements AutoCloseable {
                     diffs.add(new WalDiff(offset, value));
                 }
 
-                pages.add(new WalPage(pageId, diffs));
+                pages.add(new WalPage(pageId, isVirtual, diffs));
             }
 
             int crcPosition = view.position();
@@ -196,6 +210,11 @@ public class WalWriter implements AutoCloseable {
     private void putInt(int value) {
         ensureCapacity(Integer.BYTES);
         buffer.putInt(value);
+    }
+
+    private void putByte(byte value) {
+        ensureCapacity(1);
+        buffer.put(value);
     }
 
     private void putBytes(ByteBuffer source, int offset, int length) {
@@ -239,7 +258,7 @@ public class WalWriter implements AutoCloseable {
     public record WalLog(List<WalPage> pages) {
     }
 
-    public record WalPage(int id, List<WalDiff> diffs) {
+    public record WalPage(int id, boolean isVirtual, List<WalDiff> diffs) {
     }
 
     public record WalDiff(int offset, byte[] data) {

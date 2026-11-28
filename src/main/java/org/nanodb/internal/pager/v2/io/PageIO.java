@@ -50,8 +50,12 @@ public class PageIO implements AutoCloseable {
 
         // Initialize the header
         ByteBuffer headerBytes = readHeader();
-        if (headerBytes == null) writeHeader(new PageHeader(pageSize));
-        else header = PageHeader.fromBytes(headerBytes);
+        if (headerBytes == null) {
+            header = new PageHeader(pageSize);
+            writeHeader(header);
+        } else {
+            header = PageHeader.fromBytes(headerBytes);
+        }
 
         // Sets page size from header as source of truth
         this.pageSize = header.getPageSize();
@@ -59,6 +63,7 @@ public class PageIO implements AutoCloseable {
         doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
         walWriter = new WalWriter(Paths.get(filePath + ".wal"));
         updateFileSize();
+        recover();
     }
 
     public PageHeader getHeader() { return header; }
@@ -158,6 +163,49 @@ public class PageIO implements AutoCloseable {
             file.close();
         } finally {
             walWriter.close();
+        }
+    }
+
+    /**
+     * Recovers the data file on open.
+     *
+     * <p>When the doublewrite CRC is valid, its full page images are loaded into
+     * memory as the base state, WAL is replayed on top, and the result is
+     * written directly to the data file. When the doublewrite is invalid or
+     * absent, WAL is replayed from the data file and written through
+     * {@link #sync()}.</p>
+     */
+    private void recover() throws IOException {
+        Map<Integer, Page> doublewritePages = doubleWrite.read();
+        boolean hasDoubleWrite = !doublewritePages.isEmpty();
+        Map<Integer, Page> recovered = new HashMap<>(doublewritePages);
+
+        for (WalWriter.WalLog log : walWriter.read()) {
+            for (WalWriter.WalPage walPage : log.pages()) {
+                Page page = recovered.get(walPage.id());
+                if (page == null) {
+                    page = walPage.isVirtual()
+                            ? new Page(walPage.id(), ByteBuffer.allocate(pageSize), this, true)
+                            : readPage(walPage.id());
+                    recovered.put(walPage.id(), page);
+                }
+
+                for (WalWriter.WalDiff diff : walPage.diffs()) {
+                    page.writeBytes(diff.offset(), diff.data());
+                }
+            }
+        }
+
+        if (hasDoubleWrite) {
+            for (Page page : recovered.values()) {
+                NioUtil.writeFully(file, ByteBuffer.wrap(page.getData()), pageOffset(page.getId()));
+            }
+            file.force(true);
+            updateFileSize();
+            doubleWrite.write(List.of());
+            dirtyPages.clear();
+        } else if (!recovered.isEmpty()) {
+            sync();
         }
     }
 
