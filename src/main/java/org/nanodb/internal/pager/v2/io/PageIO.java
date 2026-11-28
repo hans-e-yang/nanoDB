@@ -24,6 +24,8 @@ import org.nanodb.utils.NioUtil;
  * data page is written, so recovery can redo a committed transaction.</p>
  */
 public class PageIO implements AutoCloseable {
+    private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
+
     /** underlying .db file */
     private final FileChannel file;
     private final DoubleWrite doubleWrite;
@@ -115,12 +117,22 @@ public class PageIO implements AutoCloseable {
      * a failed WAL write can simply be retried.</p>
      */
     public void commit() throws IOException {
+        if (dirtyPages.isEmpty()) {
+            return;
+        }
+
         // each wal entry will contain a single transaction.
         // the wal log will then return a nice LOG object for disaster recovery
         walWriter.append(dirtyPages.values());
 
         // Optimization: let os decide when to force writes
         // walWriter.force();
+
+        // Checkpoint if the WAL reached the cap.
+        if (walWriter.size() >= MAX_WAL_SIZE) {
+            sync();
+            return;
+        }
 
         // Clean the page diffs since they are recorded in the WAL
         for (Page page : dirtyPages.values()) {
@@ -143,6 +155,7 @@ public class PageIO implements AutoCloseable {
             return;
         }
 
+        walWriter.force();
         doubleWrite.write(dirtyPages.values());
 
         for (Page page : dirtyPages.values()) {
@@ -154,6 +167,7 @@ public class PageIO implements AutoCloseable {
         updateFileSize();
 
         doubleWrite.write(List.of());
+        walWriter.truncate();
         dirtyPages.clear();
     }
 
@@ -203,6 +217,7 @@ public class PageIO implements AutoCloseable {
             file.force(true);
             updateFileSize();
             doubleWrite.write(List.of());
+            walWriter.truncate();
             dirtyPages.clear();
         } else if (!recovered.isEmpty()) {
             sync();
