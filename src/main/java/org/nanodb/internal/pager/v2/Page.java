@@ -16,7 +16,7 @@ import org.nanodb.internal.primitives.DataType;
  * those ranges at commit. {@link #clearDirty()} is called once the WAL write is
  * durable, so the next commit logs only new changes.</p>
  */
-public class Page {
+public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
     private final ByteBuffer buffer;
     private final PageIO writer;

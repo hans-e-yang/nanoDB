@@ -11,9 +11,12 @@ import java.util.List;
 import java.util.Map;
 
 import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PagerIOException;
 import org.nanodb.internal.pager.v2.Page;
+import org.nanodb.internal.pager.v2.PageAllocator;
 import org.nanodb.internal.pager.v2.PageHeader;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.utils.NioUtil;
 
 /**
@@ -24,7 +27,7 @@ import org.nanodb.utils.NioUtil;
  * writes the full pages to the data file. The WAL is always forced before any
  * data page is written, so recovery can redo a committed transaction.</p>
  */
-public class PageIO implements AutoCloseable {
+public class PageIO implements Pager {
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
     private static final int MAX_CLEAN_PAGES = 1024;
 
@@ -38,6 +41,8 @@ public class PageIO implements AutoCloseable {
 
     /** WAL log manager */
     private final WalWriter walWriter;
+
+    private PageAllocator allocator;
 
     /** In-memory dirty pages cache: pages whose changes are not on disk yet. */
     private final Map<Integer, Page> dirtyPages = new HashMap<>();
@@ -76,6 +81,9 @@ public class PageIO implements AutoCloseable {
         walWriter = new WalWriter(Paths.get(filePath + ".wal"));
         updateFileSize();
         recover();
+
+        // Allocation loads the bitmap pages, so it must run after recovery.
+        this.allocator = new PageAllocator(this);
     }
 
     public PageHeader getHeader() { return header; }
@@ -101,6 +109,7 @@ public class PageIO implements AutoCloseable {
      *  - if the page has been written to (dirty): It will be read from the dirty page memory cache <br>
      *  - if the page doesn't exist (out of file): An in-memory page will be returned but db file will remain unchanged until a commit and sync is applied <br>
     */
+    @Override
     public Page readPage(int id) {
         // Read the in-memory clean page first.
         Page clean = cleanPages.get(id);
@@ -129,6 +138,26 @@ public class PageIO implements AutoCloseable {
     }
 
 
+    @Override
+    public Page createPage() {
+        return allocator.createPage();
+    }
+
+    @Override
+    public void deletePage(int id) throws InvalidPageIdException {
+        allocator.deletePage(id);
+    }
+
+    @Override
+    public int getInitialPageId() {
+        return allocator.getInitialPageId();
+    }
+
+    @Override
+    public int getPageSize() {
+        return pageSize;
+    }
+
     /** Appends every page's unlogged diff ranges to the WAL and forces it.
      * Since the system is single threaded, no concurrent transactions can happen.
      * This commit will therefore push all dirty pages into the WAL.
@@ -137,22 +166,27 @@ public class PageIO implements AutoCloseable {
      * until {@link #sync()}. Ranges are cleared only after the force succeeds, so
      * a failed WAL write can simply be retried.</p>
      */
-    public void commit() throws IOException {
+    @Override
+    public void commit() {
         if (dirtyPages.isEmpty()) {
             return;
         }
 
-        // each wal entry will contain a single transaction.
-        // the wal log will then return a nice LOG object for disaster recovery
-        walWriter.append(dirtyPages.values());
+        try {
+            // each wal entry will contain a single transaction.
+            // the wal log will then return a nice LOG object for disaster recovery
+            walWriter.append(dirtyPages.values());
 
-        // Optimization: let os decide when to force writes
-        // walWriter.force();
+            // Optimization: let os decide when to force writes
+            // walWriter.force();
 
-        // Checkpoint if the WAL reached the cap.
-        if (walWriter.size() >= MAX_WAL_SIZE) {
-            sync();
-            return;
+            // Checkpoint if the WAL reached the cap.
+            if (walWriter.size() >= MAX_WAL_SIZE) {
+                sync();
+                return;
+            }
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to commit WAL", e);
         }
 
         // Clean the page diffs since they are recorded in the WAL
@@ -171,24 +205,29 @@ public class PageIO implements AutoCloseable {
      * data page can be recovered from the doublewrite copy. The doublewrite file
      * is cleared after the data file is forced.</p>
      */
-    public void sync() throws IOException {
+    @Override
+    public void sync() {
         if (dirtyPages.isEmpty()) {
             return;
         }
 
-        walWriter.force();
-        doubleWrite.write(dirtyPages.values());
+        try {
+            walWriter.force();
+            doubleWrite.write(dirtyPages.values());
 
-        for (Page page : dirtyPages.values()) {
-            ByteBuffer pageData = page.getBuffer().duplicate().clear();
-            pageData.limit(pageSize);
-            NioUtil.writeFully(file, pageData, pageOffset(page.getId()));
+            for (Page page : dirtyPages.values()) {
+                ByteBuffer pageData = page.getBuffer().duplicate().clear();
+                pageData.limit(pageSize);
+                NioUtil.writeFully(file, pageData, pageOffset(page.getId()));
+            }
+            file.force(true);
+            updateFileSize();
+
+            doubleWrite.write(List.of());
+            walWriter.truncate();
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to sync pages", e);
         }
-        file.force(true);
-        updateFileSize();
-
-        doubleWrite.write(List.of());
-        walWriter.truncate();
 
         for (Page page : dirtyPages.values()) {
             page.clearDirty();
@@ -198,11 +237,27 @@ public class PageIO implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
+    public void close() {
+        IOException failure = null;
+
         try {
             file.close();
-        } finally {
+        } catch (IOException e) {
+            failure = e;
+        }
+
+        try {
             walWriter.close();
+        } catch (IOException e) {
+            if (failure == null) {
+                failure = e;
+            } else {
+                failure.addSuppressed(e);
+            }
+        }
+
+        if (failure != null) {
+            throw new PagerIOException("Failed to close pager", failure);
         }
     }
 
