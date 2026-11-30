@@ -3,6 +3,7 @@ package org.nanodb.internal.pager.v2.io;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.v2.PageAllocator;
 import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.utils.Closeables;
 import org.nanodb.utils.NioUtil;
 
 /**
@@ -58,14 +60,57 @@ public class PageIO implements Pager {
     private int pageSize;
 
     public PageIO(String filePath, int pageSize) throws IOException {
-        file = FileChannel.open(
+        FileChannel openedFile = null;
+        WalWriter openedWal = null;
+
+        try {
+            openedFile = openLockedFile(filePath);
+            file = openedFile;
+
+            initializeHeader(pageSize);
+            this.pageSize = header.getPageSize();
+
+            doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
+            openedWal = new WalWriter(Paths.get(filePath + ".wal"));
+            walWriter = openedWal;
+            updateFileSize();
+            recover();
+
+            // Allocation loads the bitmap pages, so it must run after recovery.
+            this.allocator = new PageAllocator(this);
+        } catch (IOException | RuntimeException e) {
+            Closeables.closeAll(e, openedWal, openedFile);
+            throw e;
+        }
+    }
+
+    /** Opens the data file and takes the startup file lock. */
+    private static FileChannel openLockedFile(String filePath) throws IOException {
+        FileChannel opened = FileChannel.open(
                 Paths.get(filePath),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE
         );
 
-        // Initialize the header
+        try {
+            // The lock lives as long as the channel; close() releases it.
+            if (opened.tryLock() == null) {
+                throw new PagerIOException("Database is already open: " + filePath);
+            }
+        } catch (OverlappingFileLockException e) {
+            Closeables.closeAll(e, opened);
+            throw new PagerIOException("Database is already open: " + filePath, e);
+        } catch (IOException | RuntimeException e) {
+            Closeables.closeAll(e, opened);
+            throw e;
+        }
+
+        return opened;
+    }
+
+    /** Reads an existing header, or creates the header for a new file. */
+    private void initializeHeader(int pageSize) throws IOException {
         ByteBuffer headerBytes = readHeader();
         if (headerBytes == null) {
             header = new PageHeader(pageSize);
@@ -73,23 +118,14 @@ public class PageIO implements Pager {
         } else {
             header = PageHeader.fromBytes(headerBytes);
         }
-
-        // Sets page size from header as source of truth
-        this.pageSize = header.getPageSize();
-
-        doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
-        walWriter = new WalWriter(Paths.get(filePath + ".wal"));
-        updateFileSize();
-        recover();
-
-        // Allocation loads the bitmap pages, so it must run after recovery.
-        this.allocator = new PageAllocator(this);
     }
 
     public PageHeader getHeader() { return header; }
 
     /** Caches file.size in order not to call OS every time */
-    public void updateFileSize() throws IOException {fileSize = file.size();}
+    public void updateFileSize() throws IOException {
+        fileSize = file.size();
+    }
 
     /**
      * Records the page as a dirty page. <br>
@@ -239,22 +275,8 @@ public class PageIO implements Pager {
     @Override
     public void close() {
         IOException failure = null;
-
-        try {
-            file.close();
-        } catch (IOException e) {
-            failure = e;
-        }
-
-        try {
-            walWriter.close();
-        } catch (IOException e) {
-            if (failure == null) {
-                failure = e;
-            } else {
-                failure.addSuppressed(e);
-            }
-        }
+        failure = Closeables.close(file, failure);
+        failure = Closeables.close(walWriter, failure);
 
         if (failure != null) {
             throw new PagerIOException("Failed to close pager", failure);
