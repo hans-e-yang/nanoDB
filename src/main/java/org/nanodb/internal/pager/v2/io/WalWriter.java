@@ -72,7 +72,7 @@ public class WalWriter implements AutoCloseable {
 
             for (Page page : pages) {
                 // Each page consists of: ID - DiffCount - Diffs
-                List<int[]> ranges = page.mergedDirty();
+                List<int[]> ranges = page.mergedPending();
 
                 putInt(page.getId());
                 putByte((byte) (page.isVirtual() ? 1 : 0));

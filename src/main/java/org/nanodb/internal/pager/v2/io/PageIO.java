@@ -46,7 +46,7 @@ public class PageIO implements Pager {
 
     private PageAllocator allocator;
 
-    /** In-memory dirty pages cache: pages whose changes are not on disk yet. */
+    /** In-memory dirty pages cache: pages whose changes permanent, but are not on disk yet. */
     private final Map<Integer, Page> dirtyPages = new HashMap<>();
 
     /** In-memory clean pages cache, evicted LRU when full. */
@@ -132,7 +132,7 @@ public class PageIO implements Pager {
      * If page caching later exists, need to remove the page from the cache too 
      * @param page - Page
      */
-    public void markDirty(Page page) {
+    public void markPending(Page page) {
         cleanPages.remove(page.getId());
         dirtyPages.put(page.getId(), page);
     }
@@ -227,7 +227,7 @@ public class PageIO implements Pager {
 
         // Clean the page diffs since they are recorded in the WAL
         for (Page page : dirtyPages.values()) {
-            page.clearDirty();
+            page.commit();
         }
     }
 
@@ -266,7 +266,7 @@ public class PageIO implements Pager {
         }
 
         for (Page page : dirtyPages.values()) {
-            page.clearDirty();
+            page.commit();
             cleanPages.put(page.getId(), page);
         }
         dirtyPages.clear();

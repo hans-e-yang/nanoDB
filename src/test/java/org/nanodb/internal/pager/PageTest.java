@@ -67,19 +67,19 @@ public class PageTest {
         page.writeBytes(4, new byte[4]);    // [4, 8) adjacent to [0, 4)
         page.writeByte(31, (byte) 1);       // [31, 32) inside [24, 32)
 
-        List<int[]> ranges = page.mergedDirty();
+        List<int[]> ranges = page.mergedPending();
         assertEquals(2, ranges.size());
         assertArrayEquals(new int[]{0, 8}, ranges.get(0));
         assertArrayEquals(new int[]{20, 32}, ranges.get(1));
 
-        page.clearDirty();
-        assertTrue(page.mergedDirty().isEmpty());
+        page.commit();
+        assertTrue(page.mergedPending().isEmpty());
         assertEquals(0, page.getPosition()); // merging must not move the cursor
     }
 
     @Test
     public void mergedDirtyIsEmptyWithoutWrites() {
         Page page = new Page(1, ByteBuffer.allocate(16));
-        assertTrue(page.mergedDirty().isEmpty());
+        assertTrue(page.mergedPending().isEmpty());
     }
 }

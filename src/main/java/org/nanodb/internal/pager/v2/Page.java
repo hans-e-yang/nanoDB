@@ -11,19 +11,20 @@ import org.nanodb.internal.primitives.DataType;
 /**
  * One page's bytes plus a read/write cursor.
  *
- * <p>Every write records the byte range it touched. {@link #mergedDirty()} turns
+ * <p>Every write records the byte range it touched. {@link #mergedPending()} turns
  * those ranges into sorted, disjoint, non-adjacent ranges; the WAL logs exactly
- * those ranges at commit. {@link #clearDirty()} is called once the WAL write is
+ * those ranges at commit. {@link #commit()} is called once the WAL write is
  * durable, so the next commit logs only new changes.</p>
  */
 public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
-    private final ByteBuffer buffer;
+    private ByteBuffer snapshot = null;
+    private ByteBuffer buffer;
     private final PageIO writer;
     private final boolean isVirtual;
 
     /** {@code [start, end)} byte ranges touched since the last commit, in write order. */
-    private final List<int[]> dirty = new ArrayList<>();
+    private final List<int[]> pending = new ArrayList<>();
 
     public Page(int id, byte[] data, PageIO writer, boolean isVirtual) {
         this(id, ByteBuffer.wrap(data), writer, isVirtual);
@@ -92,28 +93,28 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         }
 
         int offset = buffer.position();
+        dirtied(offset, size);
         type.writeBytes(buffer, offset, value);
         buffer.position(offset + size);
-        dirtied(offset, size);
         return this;
     }
 
     public Page writeBytes(byte[] data) {
         int offset = buffer.position();
-        buffer.put(data);
         dirtied(offset, data.length);
+        buffer.put(data);
         return this;
     }
 
     public Page writeBytes(int offset, byte[] data) {
-        buffer.put(offset, data);
         dirtied(offset, data.length);
+        buffer.put(offset, data);
         return this;
     }
 
     public Page writeByte(int offset, byte value) {
-        buffer.put(offset, value);
         dirtied(offset, 1);
+        buffer.put(offset, value);
         return this;
     }
 
@@ -127,45 +128,63 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
     }
 
     /** True while changes are not yet recorded in the WAL. */
-    public boolean hasDirty() {
-        return !dirty.isEmpty();
+    public boolean hasPending() {
+        return !pending.isEmpty();
     }
 
     /**
      * Sorts the touched ranges in place and joins overlapping or adjacent ones.
      *
      * <p>Returns the page's own list: use it immediately, don't retain it across
-     * writes, and don't call {@link #clearDirty()} on a view of it later.</p>
+     * writes, and don't call {@link #commit()} on a view of it later.</p>
      */
-    public List<int[]> mergedDirty() {
-        dirty.sort(Comparator.comparingInt((int[] r) -> r[0]));
+    public List<int[]> mergedPending() {
+        pending.sort(Comparator.comparingInt((int[] r) -> r[0]));
 
         int write = 0;
-        for (int read = 0; read < dirty.size(); read++) {
-            int[] range = dirty.get(read);
-            int[] last = write == 0 ? null : dirty.get(write - 1);
+        for (int read = 0; read < pending.size(); read++) {
+            int[] range = pending.get(read);
+            int[] last = write == 0 ? null : pending.get(write - 1);
             if (last != null && range[0] <= last[1]) {
                 last[1] = Math.max(last[1], range[1]);
             } else {
-                dirty.set(write++, range);
+                pending.set(write++, range);
             }
         }
-        dirty.subList(write, dirty.size()).clear();
-        return dirty;
+        pending.subList(write, pending.size()).clear();
+        return pending;
     }
 
     /** Forgets the ranges after their bytes are durable in the WAL. */
-    public void clearDirty() {
-        dirty.clear();
+    public void commit() {
+        pending.clear();
+        snapshot = null;
+    }
+
+    public void revert() {
+        pending.clear();
+        if (snapshot != null) {
+            buffer = snapshot;
+            snapshot = null;
+        }
     }
 
     private void dirtied(int offset, int length) {
         if (length <= 0) {
             return;
         }
-        if (dirty.isEmpty() && writer != null) {
-            writer.markDirty(this);
+
+        if (snapshot == null) {
+            int position = buffer.position();
+
+            snapshot = buffer;
+            buffer = ByteBuffer.allocate(snapshot.capacity());
+            buffer.put(0, snapshot, 0, snapshot.capacity());
+            buffer.position(position);
         }
-        dirty.add(new int[]{offset, offset + length});
+        if (pending.isEmpty() && writer != null) {
+            writer.markPending(this);
+        }
+        pending.add(new int[]{offset, offset + length});
     }
 }
