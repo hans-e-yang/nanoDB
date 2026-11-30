@@ -11,20 +11,20 @@ import org.nanodb.internal.primitives.DataType;
 /**
  * One page's bytes plus a read/write cursor.
  *
- * <p>Every write records the byte range it touched. {@link #mergedPending()} turns
- * those ranges into sorted, disjoint, non-adjacent ranges; the WAL logs exactly
- * those ranges at commit. {@link #commit()} is called once the WAL write is
- * durable, so the next commit logs only new changes.</p>
+ * <p>Every write first records the bytes it is about to overwrite. Those undo
+ * entries are the source of both rollback and the WAL diff ranges: {@link
+ * #mergedPending()} joins them into sorted, disjoint, non-adjacent ranges.
+ * {@link #commit()} is called once the WAL write is durable, so the next commit
+ * logs only new changes.</p>
  */
 public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
-    private ByteBuffer snapshot = null;
-    private ByteBuffer buffer;
+    private final ByteBuffer buffer;
     private final PageIO writer;
     private final boolean isVirtual;
 
-    /** {@code [start, end)} byte ranges touched since the last commit, in write order. */
-    private final List<int[]> pending = new ArrayList<>();
+    /** Before-images of written ranges; also the source of the WAL diff ranges. */
+    private final List<Undo> undo = new ArrayList<>();
 
     public Page(int id, byte[] data, PageIO writer, boolean isVirtual) {
         this(id, ByteBuffer.wrap(data), writer, isVirtual);
@@ -129,44 +129,45 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
 
     /** True while changes are not yet recorded in the WAL. */
     public boolean hasPending() {
-        return !pending.isEmpty();
+        return !undo.isEmpty();
     }
 
-    /**
-     * Sorts the touched ranges in place and joins overlapping or adjacent ones.
-     *
-     * <p>Returns the page's own list: use it immediately, don't retain it across
-     * writes, and don't call {@link #commit()} on a view of it later.</p>
-     */
+    /** Joins the written ranges into sorted, disjoint, non-adjacent ranges for the WAL. */
     public List<int[]> mergedPending() {
-        pending.sort(Comparator.comparingInt((int[] r) -> r[0]));
+        List<int[]> ranges = new ArrayList<>(undo.size());
+        for (Undo entry : undo) {
+            int start = entry.offset();
+            ranges.add(new int[]{start, start + entry.bytes().length});
+        }
+
+        ranges.sort(Comparator.comparingInt((int[] r) -> r[0]));
 
         int write = 0;
-        for (int read = 0; read < pending.size(); read++) {
-            int[] range = pending.get(read);
-            int[] last = write == 0 ? null : pending.get(write - 1);
+        for (int read = 0; read < ranges.size(); read++) {
+            int[] range = ranges.get(read);
+            int[] last = write == 0 ? null : ranges.get(write - 1);
             if (last != null && range[0] <= last[1]) {
                 last[1] = Math.max(last[1], range[1]);
             } else {
-                pending.set(write++, range);
+                ranges.set(write++, range);
             }
         }
-        pending.subList(write, pending.size()).clear();
-        return pending;
+        ranges.subList(write, ranges.size()).clear();
+        return ranges;
     }
 
-    /** Forgets the ranges after their bytes are durable in the WAL. */
+    /** Forgets the undo images after their bytes are durable in the WAL. */
     public void commit() {
-        pending.clear();
-        snapshot = null;
+        undo.clear();
     }
 
+    /** Restores every written range to its before-image, newest write first. */
     public void revert() {
-        pending.clear();
-        if (snapshot != null) {
-            buffer = snapshot;
-            snapshot = null;
+        for (int i = undo.size() - 1; i >= 0; i--) {
+            Undo entry = undo.get(i);
+            buffer.put(entry.offset(), entry.bytes());
         }
+        undo.clear();
     }
 
     private void dirtied(int offset, int length) {
@@ -174,17 +175,16 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
             return;
         }
 
-        if (snapshot == null) {
-            int position = buffer.position();
+        boolean first = undo.isEmpty();
+        byte[] before = new byte[length];
+        buffer.get(offset, before);
+        undo.add(new Undo(offset, before));
 
-            snapshot = buffer;
-            buffer = ByteBuffer.allocate(snapshot.capacity());
-            buffer.put(0, snapshot, 0, snapshot.capacity());
-            buffer.position(position);
-        }
-        if (pending.isEmpty() && writer != null) {
+        if (first && writer != null) {
             writer.markPending(this);
         }
-        pending.add(new int[]{offset, offset + length});
+    }
+
+    private record Undo(int offset, byte[] bytes) {
     }
 }
