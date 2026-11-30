@@ -46,6 +46,19 @@ public class PageAllocator {
         return initialPageId;
     }
 
+    /** Snapshot of the part of allocator state that page undo does not cover. */
+    public int bitmapCount() {
+        return bitmaps.size();
+    }
+
+    /** Drops bitmap pages added after the snapshot, e.g. when a transaction rolls back. */
+    public void restoreBitmapCount(int count) {
+        if (count < 0 || count > bitmaps.size()) {
+            throw new IllegalArgumentException("Invalid bitmap count: " + count);
+        }
+        bitmaps.subList(count, bitmaps.size()).clear();
+    }
+
 
     public Page createPage() {
         int chunkStart = 0;

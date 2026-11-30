@@ -6,6 +6,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,6 +18,7 @@ import org.nanodb.internal.pager.exceptions.PagerIOException;
 import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.v2.PageAllocator;
 import org.nanodb.internal.pager.v2.PageHeader;
+import org.nanodb.internal.pager.v2.Transaction;
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.utils.Closeables;
 import org.nanodb.utils.NioUtil;
@@ -45,6 +47,12 @@ public class PageIO implements Pager {
     private final WalWriter walWriter;
 
     private PageAllocator allocator;
+
+    /** The one active transaction, or null when writes go straight to this pager. */
+    private Transaction activeTransaction;
+
+    /** Allocator bitmap count when the root transaction began. */
+    private int allocatorBitmapCount;
 
     /** In-memory dirty pages cache: pages whose changes permanent, but are not on disk yet. */
     private final Map<Integer, Page> dirtyPages = new HashMap<>();
@@ -133,8 +141,28 @@ public class PageIO implements Pager {
      * @param page - Page
      */
     public void markPending(Page page) {
+        if (activeTransaction != null) {
+            activeTransaction.markPending(page);
+            return;
+        }
+
         cleanPages.remove(page.getId());
         dirtyPages.put(page.getId(), page);
+    }
+
+    /** Registers a transaction pager, or resumes it after a commit. */
+    public void beginTransaction(Transaction transaction) {
+        if (activeTransaction != null && activeTransaction != transaction) {
+            throw new IllegalStateException("Another transaction is already open");
+        }
+        activeTransaction = transaction;
+        allocatorBitmapCount = allocator.bitmapCount();
+    }
+
+    public void endTransaction(Transaction transaction) {
+        if (activeTransaction == transaction) {
+            activeTransaction = null;
+        }
     }
 
     // =======================
@@ -194,40 +222,59 @@ public class PageIO implements Pager {
         return pageSize;
     }
 
-    /** Appends every page's unlogged diff ranges to the WAL and forces it.
-     * Since the system is single threaded, no concurrent transactions can happen.
-     * This commit will therefore push all dirty pages into the WAL.
-     *
-     * <p>No data page is written here: the pages stay in {@link #dirtyPages}
-     * until {@link #sync()}. Ranges are cleared only after the force succeeds, so
-     * a failed WAL write can simply be retried.</p>
-     */
+    @Override
+    public Transaction begin() {
+        if (activeTransaction == null) {
+            new Transaction(this);
+        }
+        return activeTransaction;
+    }
+
+    /** Commits through the active transaction; there is nothing to commit otherwise. */
     @Override
     public void commit() {
-        if (dirtyPages.isEmpty()) {
+        if (activeTransaction != null) {
+            activeTransaction.commit();
+        }
+    }
+
+    /** Commits only the transaction's pending pages, leaving unrelated dirty pages alone. */
+    public void commit(Collection<Page> pendingPages) {
+        if (pendingPages.isEmpty()) {
             return;
         }
 
+        boolean checkpoint;
         try {
-            // each wal entry will contain a single transaction.
-            // the wal log will then return a nice LOG object for disaster recovery
-            walWriter.append(dirtyPages.values());
-
-            // Optimization: let os decide when to force writes
-            // walWriter.force();
-
-            // Checkpoint if the WAL reached the cap.
-            if (walWriter.size() >= MAX_WAL_SIZE) {
-                sync();
-                return;
-            }
+            walWriter.append(pendingPages);
+            checkpoint = walWriter.size() >= MAX_WAL_SIZE;
         } catch (IOException e) {
             throw new PagerIOException("Failed to commit WAL", e);
         }
 
-        // Clean the page diffs since they are recorded in the WAL
-        for (Page page : dirtyPages.values()) {
+        for (Page page : pendingPages) {
             page.commit();
+            cleanPages.remove(page.getId());
+            dirtyPages.put(page.getId(), page);
+        }
+
+        if (checkpoint) {
+            syncInternal();
+        }
+    }
+
+    /** Reverts the transaction's pages and drops bitmap pages it added. */
+    public void rollback(Collection<Page> pendingPages) {
+        for (Page page : pendingPages) {
+            page.revert();
+        }
+        allocator.restoreBitmapCount(allocatorBitmapCount);
+    }
+
+    @Override
+    public void rollback() {
+        if (activeTransaction != null) {
+            activeTransaction.rollback();
         }
     }
 
@@ -243,6 +290,13 @@ public class PageIO implements Pager {
      */
     @Override
     public void sync() {
+        if (activeTransaction != null) {
+            throw new IllegalStateException("Cannot sync while a transaction is open");
+        }
+        syncInternal();
+    }
+
+    private void syncInternal() {
         if (dirtyPages.isEmpty()) {
             return;
         }
