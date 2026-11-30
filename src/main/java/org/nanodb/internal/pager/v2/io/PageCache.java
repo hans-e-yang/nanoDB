@@ -1,0 +1,55 @@
+package org.nanodb.internal.pager.v2.io;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.nanodb.internal.pager.v2.Page;
+
+/**
+ * Holds the pager's page cache: committed-but-not-synced dirty pages and
+ * clean pages, evicted LRU when full.
+ */
+public class PageCache {
+    private static final int MAX_CLEAN_PAGES = 1024;
+
+    private final Map<Integer, Page> dirtyPages = new HashMap<>();
+
+    private final Map<Integer, Page> cleanPages = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, Page> eldest) {
+            return size() > MAX_CLEAN_PAGES;
+        }
+    };
+
+    public Page get(int id) {
+        Page page = cleanPages.get(id);
+        return page != null ? page : dirtyPages.get(id);
+    }
+
+    public void putClean(Page page) {
+        cleanPages.put(page.getId(), page);
+    }
+
+    public void markDirty(Page page) {
+        cleanPages.remove(page.getId());
+        dirtyPages.put(page.getId(), page);
+    }
+
+    public boolean hasDirty() {
+        return !dirtyPages.isEmpty();
+    }
+
+    public Collection<Page> dirtyPages() {
+        return dirtyPages.values();
+    }
+
+    /** Moves every synced dirty page into the clean cache. */
+    public void dirtyToClean() {
+        for (Page page : dirtyPages.values()) {
+            cleanPages.put(page.getId(), page);
+        }
+        dirtyPages.clear();
+    }
+}

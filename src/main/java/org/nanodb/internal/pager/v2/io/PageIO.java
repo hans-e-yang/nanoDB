@@ -3,34 +3,34 @@ package org.nanodb.internal.pager.v2.io;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.Collection;
 
 import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PagerIOException;
 import org.nanodb.internal.pager.v2.Page;
+import org.nanodb.internal.pager.v2.PageAllocator;
 import org.nanodb.internal.pager.v2.PageHeader;
+import org.nanodb.internal.pager.v2.Transaction;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.utils.Closeables;
 import org.nanodb.utils.NioUtil;
 
 /**
- * Performs the actual file I/O for {@link org.nanodb.internal.pager.v2.PageSystem}.
+ * Thin connector between the file, page cache, WAL, allocator and transactions.
  *
- * <p>Writes land in the in-memory page buffer. {@link #commit()} appends each
- * page's merged byte-range diff to the WAL and forces it; {@link #sync()} later
- * writes the full pages to the data file. The WAL is always forced before any
- * data page is written, so recovery can redo a committed transaction.</p>
+ * <p>{@link PageCache} owns the clean/dirty page sets, {@link SyncService} owns
+ * the doublewrite/sync path, and {@link RecoveryService} rebuilds the data file
+ * on open. PageIO only wires them together and exposes the {@link Pager} API.</p>
  */
-public class PageIO implements AutoCloseable {
+public class PageIO implements Pager {
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
-    private static final int MAX_CLEAN_PAGES = 1024;
 
     /** underlying .db file */
     private final FileChannel file;
-    private final DoubleWrite doubleWrite;
     private long fileSize;
 
     // PageHeader
@@ -39,28 +39,77 @@ public class PageIO implements AutoCloseable {
     /** WAL log manager */
     private final WalWriter walWriter;
 
-    /** In-memory dirty pages cache: pages whose changes are not on disk yet. */
-    private final Map<Integer, Page> dirtyPages = new HashMap<>();
+    private final PageCache cache = new PageCache();
+    private final SyncService syncService;
+    private final RecoveryService recoveryService;
 
-    /** In-memory clean pages cache, evicted LRU when full. */
-    private final Map<Integer, Page> cleanPages = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Integer, Page> eldest) {
-            return size() > MAX_CLEAN_PAGES;
-        }
-    };
+    private PageAllocator allocator;
+
+    /** The one active transaction, or null when writes go straight to this pager. */
+    private Transaction activeTransaction;
+
+    /** Allocator bitmap count when the root transaction began. */
+    private int allocatorBitmapCount;
 
     private int pageSize;
 
     public PageIO(String filePath, int pageSize) throws IOException {
-        file = FileChannel.open(
+        FileChannel openedFile = null;
+        WalWriter openedWal = null;
+
+        try {
+            openedFile = openLockedFile(filePath);
+            file = openedFile;
+
+            initializeHeader(pageSize);
+            this.pageSize = header.getPageSize();
+
+            DoubleWrite doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
+            openedWal = new WalWriter(Paths.get(filePath + ".wal"));
+            walWriter = openedWal;
+
+            syncService = new SyncService(file, this.pageSize, doubleWrite, walWriter, cache);
+            recoveryService = new RecoveryService(file, this.pageSize, walWriter, syncService, cache);
+
+            updateFileSize();
+            recoveryService.recover();
+            updateFileSize();
+
+            // Allocation loads the bitmap pages, so it must run after recovery.
+            this.allocator = new PageAllocator(this);
+        } catch (IOException | RuntimeException e) {
+            Closeables.closeAll(e, openedWal, openedFile);
+            throw e;
+        }
+    }
+
+    /** Opens the data file and takes the startup file lock. */
+    private static FileChannel openLockedFile(String filePath) throws IOException {
+        FileChannel opened = FileChannel.open(
                 Paths.get(filePath),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE
         );
 
-        // Initialize the header
+        try {
+            // The lock lives as long as the channel; close() releases it.
+            if (opened.tryLock() == null) {
+                throw new PagerIOException("Database is already open: " + filePath);
+            }
+        } catch (OverlappingFileLockException e) {
+            Closeables.closeAll(e, opened);
+            throw new PagerIOException("Database is already open: " + filePath, e);
+        } catch (IOException | RuntimeException e) {
+            Closeables.closeAll(e, opened);
+            throw e;
+        }
+
+        return opened;
+    }
+
+    /** Reads an existing header, or creates the header for a new file. */
+    private void initializeHeader(int pageSize) throws IOException {
         ByteBuffer headerBytes = readHeader();
         if (headerBytes == null) {
             header = new PageHeader(pageSize);
@@ -68,29 +117,42 @@ public class PageIO implements AutoCloseable {
         } else {
             header = PageHeader.fromBytes(headerBytes);
         }
-
-        // Sets page size from header as source of truth
-        this.pageSize = header.getPageSize();
-
-        doubleWrite = new DoubleWrite(Paths.get(filePath + ".dblwr"), this.pageSize);
-        walWriter = new WalWriter(Paths.get(filePath + ".wal"));
-        updateFileSize();
-        recover();
     }
 
     public PageHeader getHeader() { return header; }
 
     /** Caches file.size in order not to call OS every time */
-    public void updateFileSize() throws IOException {fileSize = file.size();}
+    public void updateFileSize() throws IOException {
+        fileSize = file.size();
+    }
 
     /**
      * Records the page as a dirty page. <br>
      * If page caching later exists, need to remove the page from the cache too 
      * @param page - Page
      */
-    public void markDirty(Page page) {
-        cleanPages.remove(page.getId());
-        dirtyPages.put(page.getId(), page);
+    public void markPending(Page page) {
+        if (activeTransaction != null) {
+            activeTransaction.markPending(page);
+            return;
+        }
+
+        cache.markDirty(page);
+    }
+
+    /** Registers a transaction pager, or resumes it after a commit. */
+    public void beginTransaction(Transaction transaction) {
+        if (activeTransaction != null && activeTransaction != transaction) {
+            throw new IllegalStateException("Another transaction is already open");
+        }
+        activeTransaction = transaction;
+        allocatorBitmapCount = allocator.bitmapCount();
+    }
+
+    public void endTransaction(Transaction transaction) {
+        if (activeTransaction == transaction) {
+            activeTransaction = null;
+        }
     }
 
     // =======================
@@ -101,63 +163,96 @@ public class PageIO implements AutoCloseable {
      *  - if the page has been written to (dirty): It will be read from the dirty page memory cache <br>
      *  - if the page doesn't exist (out of file): An in-memory page will be returned but db file will remain unchanged until a commit and sync is applied <br>
     */
+    @Override
     public Page readPage(int id) {
-        // Read the in-memory clean page first.
-        Page clean = cleanPages.get(id);
-        if (clean != null) {
-            return clean.seek(0);
+        Page cached = cache.get(id);
+        if (cached != null) {
+            return cached.seek(0);
         }
 
-        // Then an in-memory dirty page.
-        Page dirty = dirtyPages.get(id);
-        if (dirty != null) {
-            return dirty.seek(0);
-        }
-
-        // Create a temporary, in memory page if id extends beyond file size
-        // This is useful for creating new pages
-        var offset = pageOffset(id);
-        if (offset >= fileSize) {
+        // Pages past the file end are zero-filled and only become durable on sync.
+        if (pageOffset(id) >= fileSize) {
             return new Page(id, ByteBuffer.allocate(pageSize), this, true);
         }
 
-
-        // Otherwise read from the file directly and cache it.
         Page page = new Page(id, _readPage(id), this, false);
-        cleanPages.put(id, page);
+        cache.putClean(page);
         return page;
     }
 
 
-    /** Appends every page's unlogged diff ranges to the WAL and forces it.
-     * Since the system is single threaded, no concurrent transactions can happen.
-     * This commit will therefore push all dirty pages into the WAL.
-     *
-     * <p>No data page is written here: the pages stay in {@link #dirtyPages}
-     * until {@link #sync()}. Ranges are cleared only after the force succeeds, so
-     * a failed WAL write can simply be retried.</p>
-     */
-    public void commit() throws IOException {
-        if (dirtyPages.isEmpty()) {
+    @Override
+    public Page createPage() {
+        return allocator.createPage();
+    }
+
+    @Override
+    public void deletePage(int id) throws InvalidPageIdException {
+        allocator.deletePage(id);
+    }
+
+    @Override
+    public int getInitialPageId() {
+        return allocator.getInitialPageId();
+    }
+
+    @Override
+    public int getPageSize() {
+        return pageSize;
+    }
+
+    @Override
+    public Transaction begin() {
+        if (activeTransaction == null) {
+            new Transaction(this);
+        }
+        return activeTransaction;
+    }
+
+    /** Commits through the active transaction; there is nothing to commit otherwise. */
+    @Override
+    public void commit() {
+        if (activeTransaction != null) {
+            activeTransaction.commit();
+        }
+    }
+
+    /** Commits only the transaction's pending pages, leaving unrelated dirty pages alone. */
+    public void commit(Collection<Page> pendingPages) {
+        if (pendingPages.isEmpty()) {
             return;
         }
 
-        // each wal entry will contain a single transaction.
-        // the wal log will then return a nice LOG object for disaster recovery
-        walWriter.append(dirtyPages.values());
-
-        // Optimization: let os decide when to force writes
-        // walWriter.force();
-
-        // Checkpoint if the WAL reached the cap.
-        if (walWriter.size() >= MAX_WAL_SIZE) {
-            sync();
-            return;
+        boolean checkpoint;
+        try {
+            walWriter.append(pendingPages);
+            checkpoint = walWriter.size() >= MAX_WAL_SIZE;
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to commit WAL", e);
         }
 
-        // Clean the page diffs since they are recorded in the WAL
-        for (Page page : dirtyPages.values()) {
-            page.clearDirty();
+        for (Page page : pendingPages) {
+            page.commit();
+            cache.markDirty(page);
+        }
+
+        if (checkpoint) {
+            syncInternal();
+        }
+    }
+
+    /** Reverts the transaction's pages and drops bitmap pages it added. */
+    public void rollback(Collection<Page> pendingPages) {
+        for (Page page : pendingPages) {
+            page.revert();
+        }
+        allocator.restoreBitmapCount(allocatorBitmapCount);
+    }
+
+    @Override
+    public void rollback() {
+        if (activeTransaction != null) {
+            activeTransaction.rollback();
         }
     }
 
@@ -171,82 +266,32 @@ public class PageIO implements AutoCloseable {
      * data page can be recovered from the doublewrite copy. The doublewrite file
      * is cleared after the data file is forced.</p>
      */
-    public void sync() throws IOException {
-        if (dirtyPages.isEmpty()) {
-            return;
+    @Override
+    public void sync() {
+        if (activeTransaction != null) {
+            throw new IllegalStateException("Cannot sync while a transaction is open");
         }
+        syncInternal();
+    }
 
-        walWriter.force();
-        doubleWrite.write(dirtyPages.values());
+    private void syncInternal() {
+        syncService.sync();
 
-        for (Page page : dirtyPages.values()) {
-            ByteBuffer pageData = page.getBuffer().duplicate().clear();
-            pageData.limit(pageSize);
-            NioUtil.writeFully(file, pageData, pageOffset(page.getId()));
+        try {
+            updateFileSize();
+        } catch (IOException e) {
+            throw new PagerIOException("Failed to update file size", e);
         }
-        file.force(true);
-        updateFileSize();
-
-        doubleWrite.write(List.of());
-        walWriter.truncate();
-
-        for (Page page : dirtyPages.values()) {
-            page.clearDirty();
-            cleanPages.put(page.getId(), page);
-        }
-        dirtyPages.clear();
     }
 
     @Override
-    public void close() throws IOException {
-        try {
-            file.close();
-        } finally {
-            walWriter.close();
-        }
-    }
+    public void close() {
+        IOException failure = null;
+        failure = Closeables.close(file, failure);
+        failure = Closeables.close(walWriter, failure);
 
-    /**
-     * Recovers the data file on open.
-     *
-     * <p>When the doublewrite CRC is valid, its full page images are loaded into
-     * memory as the base state, WAL is replayed on top, and the result is
-     * written directly to the data file. When the doublewrite is invalid or
-     * absent, WAL is replayed from the data file and written through
-     * {@link #sync()}.</p>
-     */
-    private void recover() throws IOException {
-        Map<Integer, Page> doublewritePages = doubleWrite.read();
-        boolean hasDoubleWrite = !doublewritePages.isEmpty();
-        Map<Integer, Page> recovered = new HashMap<>(doublewritePages);
-
-        for (WalWriter.WalLog log : walWriter.read()) {
-            for (WalWriter.WalPage walPage : log.pages()) {
-                Page page = recovered.get(walPage.id());
-                if (page == null) {
-                    page = walPage.isVirtual()
-                            ? new Page(walPage.id(), ByteBuffer.allocate(pageSize), this, true)
-                            : readPage(walPage.id());
-                    recovered.put(walPage.id(), page);
-                }
-
-                for (WalWriter.WalDiff diff : walPage.diffs()) {
-                    page.writeBytes(diff.offset(), diff.data());
-                }
-            }
-        }
-
-        if (hasDoubleWrite) {
-            for (Page page : recovered.values()) {
-                NioUtil.writeFully(file, ByteBuffer.wrap(page.getData()), pageOffset(page.getId()));
-            }
-            file.force(true);
-            updateFileSize();
-            doubleWrite.write(List.of());
-            walWriter.truncate();
-            dirtyPages.clear();
-        } else if (!recovered.isEmpty()) {
-            sync();
+        if (failure != null) {
+            throw new PagerIOException("Failed to close pager", failure);
         }
     }
 

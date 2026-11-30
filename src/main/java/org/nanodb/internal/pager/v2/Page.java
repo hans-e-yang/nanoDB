@@ -11,19 +11,20 @@ import org.nanodb.internal.primitives.DataType;
 /**
  * One page's bytes plus a read/write cursor.
  *
- * <p>Every write records the byte range it touched. {@link #mergedDirty()} turns
- * those ranges into sorted, disjoint, non-adjacent ranges; the WAL logs exactly
- * those ranges at commit. {@link #clearDirty()} is called once the WAL write is
- * durable, so the next commit logs only new changes.</p>
+ * <p>Every write first records the bytes it is about to overwrite. Those undo
+ * entries are the source of both rollback and the WAL diff ranges: {@link
+ * #mergedPending()} joins them into sorted, disjoint, non-adjacent ranges.
+ * {@link #commit()} is called once the WAL write is durable, so the next commit
+ * logs only new changes.</p>
  */
-public class Page {
+public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
     private final ByteBuffer buffer;
     private final PageIO writer;
     private final boolean isVirtual;
 
-    /** {@code [start, end)} byte ranges touched since the last commit, in write order. */
-    private final List<int[]> dirty = new ArrayList<>();
+    /** Before-images of written ranges; also the source of the WAL diff ranges. */
+    private final List<Undo> undo = new ArrayList<>();
 
     public Page(int id, byte[] data, PageIO writer, boolean isVirtual) {
         this(id, ByteBuffer.wrap(data), writer, isVirtual);
@@ -92,28 +93,28 @@ public class Page {
         }
 
         int offset = buffer.position();
+        dirtied(offset, size);
         type.writeBytes(buffer, offset, value);
         buffer.position(offset + size);
-        dirtied(offset, size);
         return this;
     }
 
     public Page writeBytes(byte[] data) {
         int offset = buffer.position();
-        buffer.put(data);
         dirtied(offset, data.length);
+        buffer.put(data);
         return this;
     }
 
     public Page writeBytes(int offset, byte[] data) {
-        buffer.put(offset, data);
         dirtied(offset, data.length);
+        buffer.put(offset, data);
         return this;
     }
 
     public Page writeByte(int offset, byte value) {
-        buffer.put(offset, value);
         dirtied(offset, 1);
+        buffer.put(offset, value);
         return this;
     }
 
@@ -127,45 +128,63 @@ public class Page {
     }
 
     /** True while changes are not yet recorded in the WAL. */
-    public boolean hasDirty() {
-        return !dirty.isEmpty();
+    public boolean hasPending() {
+        return !undo.isEmpty();
     }
 
-    /**
-     * Sorts the touched ranges in place and joins overlapping or adjacent ones.
-     *
-     * <p>Returns the page's own list: use it immediately, don't retain it across
-     * writes, and don't call {@link #clearDirty()} on a view of it later.</p>
-     */
-    public List<int[]> mergedDirty() {
-        dirty.sort(Comparator.comparingInt((int[] r) -> r[0]));
+    /** Joins the written ranges into sorted, disjoint, non-adjacent ranges for the WAL. */
+    public List<int[]> mergedPending() {
+        List<int[]> ranges = new ArrayList<>(undo.size());
+        for (Undo entry : undo) {
+            int start = entry.offset();
+            ranges.add(new int[]{start, start + entry.bytes().length});
+        }
+
+        ranges.sort(Comparator.comparingInt((int[] r) -> r[0]));
 
         int write = 0;
-        for (int read = 0; read < dirty.size(); read++) {
-            int[] range = dirty.get(read);
-            int[] last = write == 0 ? null : dirty.get(write - 1);
+        for (int read = 0; read < ranges.size(); read++) {
+            int[] range = ranges.get(read);
+            int[] last = write == 0 ? null : ranges.get(write - 1);
             if (last != null && range[0] <= last[1]) {
                 last[1] = Math.max(last[1], range[1]);
             } else {
-                dirty.set(write++, range);
+                ranges.set(write++, range);
             }
         }
-        dirty.subList(write, dirty.size()).clear();
-        return dirty;
+        ranges.subList(write, ranges.size()).clear();
+        return ranges;
     }
 
-    /** Forgets the ranges after their bytes are durable in the WAL. */
-    public void clearDirty() {
-        dirty.clear();
+    /** Forgets the undo images after their bytes are durable in the WAL. */
+    public void commit() {
+        undo.clear();
+    }
+
+    /** Restores every written range to its before-image, newest write first. */
+    public void revert() {
+        for (int i = undo.size() - 1; i >= 0; i--) {
+            Undo entry = undo.get(i);
+            buffer.put(entry.offset(), entry.bytes());
+        }
+        undo.clear();
     }
 
     private void dirtied(int offset, int length) {
         if (length <= 0) {
             return;
         }
-        if (dirty.isEmpty() && writer != null) {
-            writer.markDirty(this);
+
+        boolean first = undo.isEmpty();
+        byte[] before = new byte[length];
+        buffer.get(offset, before);
+        undo.add(new Undo(offset, before));
+
+        if (first && writer != null) {
+            writer.markPending(this);
         }
-        dirty.add(new int[]{offset, offset + length});
+    }
+
+    private record Undo(int offset, byte[] bytes) {
     }
 }

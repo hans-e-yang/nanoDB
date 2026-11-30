@@ -15,26 +15,28 @@ import org.nanodb.internal.pager.v2.io.PageIO;
 public class PageAllocator {
     private final PageIO pager;
     private final int pagesPerBitmap;
-    private final int initialPageId;
+    private final int initialPageId = 1;
     private final List<Page> bitmaps = new ArrayList<>();
 
     /** Loads all bitmaps until the page doesn't exist in disk */
     private void loadBitmaps() {
-        var bitmapId = 0;
-        for (var page = pager.readPage(bitmapId); page.readBit(0); bitmapId += pagesPerBitmap) {
+        for (int bitmapId = 0; ; bitmapId += pagesPerBitmap) {
+            Page page = pager.readPage(bitmapId);
+            if (!page.readBit(0)) {
+                break;
+            }
             bitmaps.add(page);
         }
-
     }
 
     public PageAllocator(PageIO pager) {
         this.pager = pager;
         this.pagesPerBitmap = pager.getHeader().getPageSize() * 8;
 
+        // Load all existing bitmaps
         loadBitmaps();
-        pager.readPage(0);
 
-        initialPageId = 1;
+        // Create the initial bitmap if it didn't exist
         if (!pager.readPage(0).readBit(1)) {
             createPage();
         }
@@ -42,6 +44,19 @@ public class PageAllocator {
 
     public int getInitialPageId() {
         return initialPageId;
+    }
+
+    /** Snapshot of the part of allocator state that page undo does not cover. */
+    public int bitmapCount() {
+        return bitmaps.size();
+    }
+
+    /** Drops bitmap pages added after the snapshot, e.g. when a transaction rolls back. */
+    public void restoreBitmapCount(int count) {
+        if (count < 0 || count > bitmaps.size()) {
+            throw new IllegalArgumentException("Invalid bitmap count: " + count);
+        }
+        bitmaps.subList(count, bitmaps.size()).clear();
     }
 
 

@@ -4,6 +4,7 @@ target/
 !**/src/test/**/target/
 *.db
 *.wal
+*.dblwr
 
 ### IntelliJ IDEA ###
 .idea
