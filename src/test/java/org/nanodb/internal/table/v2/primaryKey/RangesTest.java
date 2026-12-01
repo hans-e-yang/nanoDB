@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RangesTest {
 
-    private static ExtendedType n(double value, boolean inclusive) {
-        return new ExtendedType.Finite(value, inclusive);
+    private static ExtendedType<Double> n(double value, boolean inclusive) {
+        return new ExtendedType.Finite<>(value, inclusive);
     }
 
     private static Range r(double start, double end) {
@@ -160,5 +160,23 @@ class RangesTest {
         Ranges a = ranges(r(1, 5), r(10, 20));
         Ranges b = ranges(r(3, 4), r(6, 15));
         assertEquals(a.intersect(b).ranges(), b.intersect(a).ranges());
+    }
+
+    // --- non-numeric keys --------------------------------------------------------
+
+    @Test
+    void worksWithStringKeys() {
+        Range a = new Range(
+                new ExtendedType.Finite<>("apple", true),
+                new ExtendedType.Finite<>("mango", true));
+        Range b = new Range(
+                new ExtendedType.Finite<>("mango", true),
+                new ExtendedType.Finite<>("zebra", true));
+
+        Ranges union = new Ranges(List.of(a)).union(new Ranges(List.of(b)));
+
+        assertRanges(new Range[]{new Range(
+                new ExtendedType.Finite<>("apple", true),
+                new ExtendedType.Finite<>("zebra", true))}, union);
     }
 }

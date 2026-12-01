@@ -2,12 +2,17 @@ package org.nanodb.internal.table.v2.primaryKey;
 
 /**
  * A single (possibly unbounded) interval {@code [start, end]} over keys.
+ *
+ * <p>The bounds are {@link ExtendedType}{@code <?>} so a range can hold any
+ * comparable key type; construction is where the concrete key type is fixed,
+ * and comparisons only happen between bounds of the same domain.</p>
  */
-public record Range(ExtendedType start, ExtendedType end) {
+public record Range(ExtendedType<?> start, ExtendedType<?> end) {
     /** The empty range, containing no keys. */
     public static final Range empty = new Range(null, null);
     /** The range containing every key. */
-    public static final Range unbound = new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.Infinity.POSITIVE);
+    public static final Range unbound = new Range(
+            ExtendedType.Infinity.NEGATIVE, ExtendedType.Infinity.POSITIVE);
 
     public boolean isEmpty() {
         return start == null && end == null;
@@ -38,8 +43,8 @@ public record Range(ExtendedType start, ExtendedType end) {
      * are contiguous (see {@link #contiguousWith(Range)}).
      */
     Range union(Range other) {
-        ExtendedType lo = min(start, other.start, start.isInclusive() || other.start.isInclusive());
-        ExtendedType hi = max(end, other.end, end.isInclusive() || other.end.isInclusive());
+        ExtendedType<?> lo = min(start, other.start, start.isInclusive() || other.start.isInclusive());
+        ExtendedType<?> hi = max(end, other.end, end.isInclusive() || other.end.isInclusive());
         return new Range(lo, hi);
     }
 
@@ -51,15 +56,15 @@ public record Range(ExtendedType start, ExtendedType end) {
         if (isEmpty() || other.isEmpty()) {
             return empty;
         }
-        ExtendedType lo = max(start, other.start, start.isInclusive() && other.start.isInclusive());
-        ExtendedType hi = min(end, other.end, end.isInclusive() && other.end.isInclusive());
+        ExtendedType<?> lo = max(start, other.start, start.isInclusive() && other.start.isInclusive());
+        ExtendedType<?> hi = min(end, other.end, end.isInclusive() && other.end.isInclusive());
         if (lo.compareTo(hi) > 0 || (lo.compareTo(hi) == 0 && !(lo.isInclusive() && hi.isInclusive()))) {
             return empty;
         }
         return new Range(lo, hi);
     }
 
-    private static ExtendedType min(ExtendedType a, ExtendedType b, boolean inclusiveWhenEqual) {
+    private static ExtendedType<?> min(ExtendedType<?> a, ExtendedType<?> b, boolean inclusiveWhenEqual) {
         int c = a.compareTo(b);
         if (c < 0) {
             return a;
@@ -70,7 +75,7 @@ public record Range(ExtendedType start, ExtendedType end) {
         return withInclusive(a, inclusiveWhenEqual);
     }
 
-    private static ExtendedType max(ExtendedType a, ExtendedType b, boolean inclusiveWhenEqual) {
+    private static ExtendedType<?> max(ExtendedType<?> a, ExtendedType<?> b, boolean inclusiveWhenEqual) {
         int c = a.compareTo(b);
         if (c > 0) {
             return a;
@@ -81,9 +86,7 @@ public record Range(ExtendedType start, ExtendedType end) {
         return withInclusive(a, inclusiveWhenEqual);
     }
 
-    private static ExtendedType withInclusive(ExtendedType bound, boolean inclusive) {
-        return bound instanceof ExtendedType.Finite f ? new ExtendedType.Finite(f.value(), inclusive) : bound;
+    private static ExtendedType<?> withInclusive(ExtendedType<?> bound, boolean inclusive) {
+        return bound instanceof ExtendedType.Finite<?> f ? f.withInclusive(inclusive) : bound;
     }
 }
-
-

@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RangeTest {
 
-    private static ExtendedType n(double value, boolean inclusive) {
-        return new ExtendedType.Finite(value, inclusive);
+    private static ExtendedType<Double> n(double value, boolean inclusive) {
+        return new ExtendedType.Finite<>(value, inclusive);
     }
 
     private static Range r(double start, boolean startInclusive, double end, boolean endInclusive) {
@@ -119,5 +119,26 @@ class RangeTest {
     void intersectWithEmptyIsEmpty() {
         assertEquals(Range.empty, Range.empty.intersect(r(1, true, 10, true)));
         assertEquals(Range.empty, r(1, true, 10, true).intersect(Range.empty));
+    }
+
+    // --- non-numeric keys --------------------------------------------------------
+
+    @Test
+    void worksWithStringKeys() {
+        Range a = new Range(
+                new ExtendedType.Finite<>("apple", true),
+                new ExtendedType.Finite<>("mango", true));
+        Range b = new Range(
+                new ExtendedType.Finite<>("mango", true),
+                new ExtendedType.Finite<>("zebra", true));
+        Range c = new Range(
+                new ExtendedType.Finite<>("banana", true),
+                new ExtendedType.Finite<>("cherry", true));
+
+        assertTrue(a.contiguousWith(b));
+        assertEquals(new Range(
+                new ExtendedType.Finite<>("apple", true),
+                new ExtendedType.Finite<>("zebra", true)), a.union(b));
+        assertEquals(c, a.intersect(c));
     }
 }
