@@ -103,6 +103,21 @@ public record Ranges(List<Range> ranges) {
         };
     }
 
+    /**
+     * True when this set shares at least one key with {@code range}.
+     *
+     * <p>Used by the tree cursor to decide whether a subtree can hold a
+     * matching key at all, without materialising the intersection.</p>
+     */
+    public boolean intersects(Range range) {
+        for (Range candidate : ranges) {
+            if (!candidate.intersect(range).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Mirrors a bound's inclusivity so a range endpoint becomes a gap endpoint. */
     private static ExtendedType<?> flip(ExtendedType<?> bound) {
         return bound instanceof ExtendedType.Finite<?> finite

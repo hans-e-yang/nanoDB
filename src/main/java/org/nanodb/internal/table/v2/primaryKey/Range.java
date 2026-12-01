@@ -52,7 +52,7 @@ public record Range(ExtendedType<?> start, ExtendedType<?> end) {
      * The intersection of this range and {@code other}, or {@link #empty}
      * when they are disjoint.
      */
-    Range intersect(Range other) {
+    public Range intersect(Range other) {
         if (isEmpty() || other.isEmpty()) {
             return empty;
         }

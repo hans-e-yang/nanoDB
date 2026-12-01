@@ -11,11 +11,13 @@ import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
+import org.nanodb.internal.table.v2.primaryKey.Ranges;
 
 public class BPlusTreeTable extends InternalTable {
     private final StructType schema;
     private final Pager pager;
     private final int startingBlockId;
+    private final String keyColumn;
     private final InternalNode root;
 
     public BPlusTreeTable(Pager pager, StructType schema, String key) {
@@ -26,6 +28,7 @@ public class BPlusTreeTable extends InternalTable {
         this.pager = pager;
         this.schema = schema;
         this.startingBlockId = startingBlockId;
+        this.keyColumn = key;
         // First node guranteed to be root
         this.root = (InternalNode) BTreeNode.open(this.pager.readPage(startingBlockId), schema, key);
     }
@@ -43,6 +46,14 @@ public class BPlusTreeTable extends InternalTable {
 
     @Override
     public int getInitialId() { return startingBlockId; }
+
+    /**
+     * Returns a cursor over the leaves that can satisfy {@code ranges}, in
+     * ascending key order.
+     */
+    public BTreeCursor cursor(Ranges ranges) {
+        return new BTreeCursor(pager, schema, keyColumn, root, ranges);
+    }
 
     @Override
     public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
