@@ -7,7 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class StructType implements DataType<Map<String, Object>> {
+public final class StructType implements DataType<Map<String, Object>> {
     private final List<Pair<String, DataType<?>>> fields;
 
     /**
@@ -71,6 +71,4 @@ public class StructType implements DataType<Map<String, Object>> {
         return size;
     }
 
-    @Override
-    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }
