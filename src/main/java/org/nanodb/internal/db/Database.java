@@ -2,8 +2,8 @@ package org.nanodb.internal.db;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.exception.NanoDBException;
-import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
+import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.utils.serializer.DataTypeSerializer;
@@ -84,7 +84,7 @@ public class Database extends Db {
 
         // remove from metadata where name equal tablename
         try {
-            metadata.delete(new ComparisonCondition(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
+            metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
         } catch (MissingWhereConditionException e) {
             throw new NanoDBException("Failed to delete table metadata", e);
         }

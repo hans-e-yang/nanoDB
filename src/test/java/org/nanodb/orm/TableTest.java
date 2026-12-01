@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.condition.Condition;
-import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.utils.Pair;
 
@@ -58,10 +57,6 @@ public class TableTest {
 	}
 
 	// ==================== Test Infrastructure ====================
-
-	static class TrueCondition implements Condition {
-		@Override public boolean accept(ConditionVisitor visitor) { return true; }
-	}
 
 	/** Generic fake InternalTable that works with any schema */
 	static class FakeInternalTable extends org.nanodb.internal.table.InternalTable {
@@ -211,7 +206,7 @@ public class TableTest {
 			));
 
 			Table<User> table = new Table<>(internal, User.class);
-			List<User> results = table.select(new TrueCondition(), 10);
+			List<User> results = table.select(Condition.TRUE, 10);
 
 			assertEquals(2, results.size());
 			assertEquals(1, results.get(0).id);
@@ -223,7 +218,7 @@ public class TableTest {
 		void testSelectEmpty() throws Exception {
 			FakeInternalTable internal = new FakeInternalTable(userSchema());
 			Table<User> table = new Table<>(internal, User.class);
-			assertTrue(table.select(new TrueCondition(), 10).isEmpty());
+			assertTrue(table.select(Condition.TRUE, 10).isEmpty());
 		}
 
 		@Test
@@ -237,7 +232,7 @@ public class TableTest {
 			));
 
 			Table<User> table = new Table<>(internal, User.class);
-			assertEquals(2, table.select(new TrueCondition(), 2).size());
+			assertEquals(2, table.select(Condition.TRUE, 2).size());
 		}
 
 		@Test
@@ -247,7 +242,7 @@ public class TableTest {
 			internal.insert(List.of(Map.of("id", 5, "name", "Old")));
 
 			Table<User> table = new Table<>(internal, User.class);
-			int updated = table.update(new TrueCondition(), user -> {
+			int updated = table.update(Condition.TRUE, user -> {
 				user.name = "New";
 				return user;
 			}, 10);
@@ -261,7 +256,7 @@ public class TableTest {
 		void testUpdateEmpty() throws Exception {
 			FakeInternalTable internal = new FakeInternalTable(userSchema());
 			Table<User> table = new Table<>(internal, User.class);
-			assertEquals(0, table.update(new TrueCondition(), u -> u, 10));
+			assertEquals(0, table.update(Condition.TRUE, u -> u, 10));
 		}
 
 		@Test
@@ -275,7 +270,7 @@ public class TableTest {
 			));
 
 			Table<User> table = new Table<>(internal, User.class);
-			int updated = table.update(new TrueCondition(), u -> { u.name = "X"; return u; }, 2);
+			int updated = table.update(Condition.TRUE, u -> { u.name = "X"; return u; }, 2);
 
 			assertEquals(2, updated);
 			assertEquals("X", internal.getRows().get(0).get("name"));
@@ -292,7 +287,7 @@ public class TableTest {
 			));
 
 			Table<User> table = new Table<>(internal, User.class);
-			assertEquals(1, table.delete(new TrueCondition(), 1));
+			assertEquals(1, table.delete(Condition.TRUE, 1));
 			assertEquals(1, internal.getRows().size());
 		}
 
@@ -301,7 +296,7 @@ public class TableTest {
 		void testDeleteEmpty() throws Exception {
 			FakeInternalTable internal = new FakeInternalTable(userSchema());
 			Table<User> table = new Table<>(internal, User.class);
-			assertEquals(0, table.delete(new TrueCondition(), 10));
+			assertEquals(0, table.delete(Condition.TRUE, 10));
 		}
 
 		@Test
@@ -363,7 +358,7 @@ public class TableTest {
 			internal.insert(List.of(row));
 
 			Table<FullModel> table = new Table<>(internal, FullModel.class);
-			FullModel result = table.select(new TrueCondition(), 10).get(0);
+			FullModel result = table.select(Condition.TRUE, 10).get(0);
 
 			assertEquals(100, result.intField);
 			assertEquals("hello", result.stringField);
@@ -387,7 +382,7 @@ public class TableTest {
 			internal.insert(List.of(row));
 
 			Table<FullModel> table = new Table<>(internal, FullModel.class);
-			table.update(new TrueCondition(), m -> {
+			table.update(Condition.TRUE, m -> {
 				m.intField = 999;
 				m.stringField = "new";
 				m.boolField = true;
@@ -469,7 +464,7 @@ public class TableTest {
 			internal.insert(List.of(row));
 
 			Table<FullModel> table = new Table<>(internal, FullModel.class);
-			table.update(new TrueCondition(), m -> {
+			table.update(Condition.TRUE, m -> {
 				m.stringField = null;
 				m.boolField = null;
 				m.dateField = null;
@@ -541,7 +536,7 @@ public class TableTest {
 			internal.insert(List.of(row));
 
 			Table<Person> table = new Table<>(internal, Person.class);
-			Person result = table.select(new TrueCondition(), 10).get(0);
+			Person result = table.select(Condition.TRUE, 10).get(0);
 
 			assertNotNull(result.address);
 			assertEquals("456 Oak Ave", result.address.street);
@@ -581,7 +576,7 @@ public class TableTest {
 			internal.insert(List.of(row));
 
 			Table<Person> table = new Table<>(internal, Person.class);
-			table.update(new TrueCondition(), p -> {
+			table.update(Condition.TRUE, p -> {
 				p.address = null;
 				return p;
 			}, 10);
