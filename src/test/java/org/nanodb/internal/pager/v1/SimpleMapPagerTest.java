@@ -1,7 +1,4 @@
-package org.nanodb.internal.pager;
-
-import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.pager.v1.SimpleMapPager;
+package org.nanodb.internal.pager.v1;
 
 public class SimpleMapPagerTest extends PagerTest {
     @Override

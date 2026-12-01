@@ -1,4 +1,4 @@
-package org.nanodb.internal.table;
+package org.nanodb.internal.table.v1;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.pager.v1.Pager;
@@ -8,6 +8,7 @@ import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.condition.visitor.ValueVisitor;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
+import org.nanodb.internal.table.InternalTable;
 
 import java.io.IOException;
 import java.util.ArrayList;

@@ -10,6 +10,7 @@ import org.nanodb.internal.condition.ConditionVisitor;
 import org.nanodb.internal.primitives.DataType;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
+import org.nanodb.internal.table.v1.LinkedListTable;
 import org.nanodb.utils.Pair;
 
 import java.util.*;

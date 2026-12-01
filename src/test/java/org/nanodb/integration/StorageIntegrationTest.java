@@ -2,7 +2,7 @@ package org.nanodb.integration;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.table.LinkedListTable;
+import org.nanodb.internal.table.v1.LinkedListTable;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.condition.*;
 import org.nanodb.internal.pager.v1.FilePager;
