@@ -15,6 +15,13 @@ public class ValueVisitor implements ConditionVisitor {
         this.struct = struct;
     }
 
+    /**
+     * From the property path string, return the value within the column. 
+     * 
+     * @param path - Path of property in the given row (StructType)
+     * @return
+     * @throws InvalidColumnNameException
+     */
     private Object GetValue(String path) throws InvalidColumnNameException {
         String[] fields = path.split("\\.");
         Object current = struct;
