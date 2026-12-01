@@ -3,6 +3,9 @@ package org.nanodb.internal.table.v2.primaryKey;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.nanodb.internal.condition.ComparisonOperation;
+import org.nanodb.internal.condition.Condition;
+
 /**
  * An ordered set of disjoint key ranges, used to narrow which B+tree entries a
  * query has to consider.
@@ -15,6 +18,103 @@ import java.util.List;
  * </ul>
  */
 public record Ranges(List<Range> ranges) {
+
+    /**
+     * Builds the set of key ranges that can satisfy {@code condition} for the
+     * given {@code keyColumn}.
+     *
+     * <p>A comparison on another column leaves the key unconstrained (the
+     * unbound range); {@code AND} intersects the two sides and {@code OR}
+     * unions them. Because {@link Condition} is sealed, the {@code switch} is
+     * exhaustive.</p>
+     */
+    public static Ranges fromCondition(Condition condition, String keyColumn) {
+        return switch (condition) {
+            case Condition.Boolean bool -> bool.value() ? new Ranges(List.of(Range.unbound)) : new Ranges(List.of());
+            case Condition.And and -> fromCondition(and.left(), keyColumn).intersect(fromCondition(and.right(), keyColumn));
+            case Condition.Or or -> fromCondition(or.left(), keyColumn).union(fromCondition(or.right(), keyColumn));
+            case Condition.Not not -> keyOnly(not.condition(), keyColumn)
+                    ? fromCondition(not.condition(), keyColumn).not()
+                    : new Ranges(List.of(Range.unbound));
+            case Condition.Comparison comparison -> {
+                if (!comparison.column().equals(keyColumn)) {
+                    yield new Ranges(List.of(Range.unbound));
+                }
+                Comparable value = (Comparable) comparison.value();
+                yield switch (comparison.op()) {
+                    case EQUAL -> new Ranges(List.of(
+                            new Range(ExtendedType.finite(value, true), ExtendedType.finite(value, true))));
+                    case NOT_EQUALS -> new Ranges(List.of(
+                            new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.finite(value, false)),
+                            new Range(ExtendedType.finite(value, false), ExtendedType.Infinity.POSITIVE)));
+                    case LESS_THAN -> new Ranges(List.of(
+                            new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.finite(value, false))));
+                    case LESS_EQUALS -> new Ranges(List.of(
+                            new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.finite(value, true))));
+                    case GREATER_THAN -> new Ranges(List.of(
+                            new Range(ExtendedType.finite(value, false), ExtendedType.Infinity.POSITIVE)));
+                    case GREATER_EQUALS -> new Ranges(List.of(
+                            new Range(ExtendedType.finite(value, true), ExtendedType.Infinity.POSITIVE)));
+                    case LIKE -> new Ranges(List.of(Range.unbound));
+                };
+            }
+        };
+    }
+
+    /**
+     * The complement of this range set: every key that no range covers.
+     *
+     * <p>Each range is flipped into the gap before it, with inclusivity toggled
+     * at the shared endpoints, so {@code not()} of the empty set is the unbound
+     * range and {@code not()} of the unbound range is empty.</p>
+     */
+    public Ranges not() {
+        List<Range> complement = new ArrayList<>();
+        ExtendedType<?> start = ExtendedType.Infinity.NEGATIVE;
+
+        for (Range range : ranges) {
+            ExtendedType<?> end = flip(range.start());
+            if (isNonEmpty(start, end)) {
+                complement.add(new Range(start, end));
+            }
+            start = flip(range.end());
+        }
+
+        if (isNonEmpty(start, ExtendedType.Infinity.POSITIVE)) {
+            complement.add(new Range(start, ExtendedType.Infinity.POSITIVE));
+        }
+        return new Ranges(complement);
+    }
+
+    /**
+     * True only when {@code condition} is an exact constraint on the key column:
+     * it mentions the key column and nothing else, using operators that ranges
+     * can represent. {@code LIKE} is excluded because it cannot be expressed as
+     * a key range, so complementing it would be wrong.
+     */
+    private static boolean keyOnly(Condition condition, String keyColumn) {
+        return switch (condition) {
+            case Condition.Boolean ignored -> true;
+            case Condition.Comparison comparison -> comparison.column().equals(keyColumn)
+                    && comparison.op() != ComparisonOperation.LIKE;
+            case Condition.And and -> keyOnly(and.left(), keyColumn) && keyOnly(and.right(), keyColumn);
+            case Condition.Or or -> keyOnly(or.left(), keyColumn) && keyOnly(or.right(), keyColumn);
+            case Condition.Not not -> keyOnly(not.condition(), keyColumn);
+        };
+    }
+
+    /** Mirrors a bound's inclusivity so a range endpoint becomes a gap endpoint. */
+    private static ExtendedType<?> flip(ExtendedType<?> bound) {
+        return bound instanceof ExtendedType.Finite<?> finite
+                ? finite.withInclusive(!finite.isInclusive())
+                : bound;
+    }
+
+    /** True when the interval between {@code start} and {@code end} holds a key. */
+    private static boolean isNonEmpty(ExtendedType<?> start, ExtendedType<?> end) {
+        int c = start.compareTo(end);
+        return c < 0 || (c == 0 && start.isInclusive() && end.isInclusive());
+    }
 
     /**
      * Merges two sorted, disjoint range sets into one, merging any ranges that

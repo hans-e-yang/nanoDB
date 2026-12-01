@@ -22,6 +22,14 @@ class RangesTest {
         return new Range(n(start, startInclusive), n(end, endInclusive));
     }
 
+    private static Range upTo(double end, boolean endInclusive) {
+        return new Range(ExtendedType.Infinity.NEGATIVE, n(end, endInclusive));
+    }
+
+    private static Range from(double start, boolean startInclusive) {
+        return new Range(n(start, startInclusive), ExtendedType.Infinity.POSITIVE);
+    }
+
     private static Ranges ranges(Range... ranges) {
         return new Ranges(List.of(ranges));
     }
@@ -178,5 +186,45 @@ class RangesTest {
         assertRanges(new Range[]{new Range(
                 new ExtendedType.Finite<>("apple", true),
                 new ExtendedType.Finite<>("zebra", true))}, union);
+    }
+
+    // --- not (complement) -------------------------------------------------------
+
+    @Test
+    void notOfEmptyIsUnbound() {
+        assertRanges(new Range[]{Range.unbound}, ranges().not());
+    }
+
+    @Test
+    void notOfUnboundIsEmpty() {
+        assertRanges(new Range[]{}, ranges(Range.unbound).not());
+    }
+
+    @Test
+    void notOfPointSplitsAroundThePoint() {
+        assertRanges(new Range[]{upTo(5, false), from(5, false)}, ranges(r(5, 5)).not());
+    }
+
+    @Test
+    void notOfClosedIntervalOpensTheEndpoints() {
+        assertRanges(new Range[]{upTo(1, false), from(4, false)}, ranges(r(1, 4)).not());
+    }
+
+    @Test
+    void notOfHalfOpenIntervalKeepsTheSharedPoint() {
+        // [1,4) excludes 4, so its complement includes 4.
+        assertRanges(new Range[]{upTo(1, false), from(4, true)}, ranges(r(1, true, 4, false)).not());
+    }
+
+    @Test
+    void notOfGappedRangesKeepsTheGapsAndOuterEdges() {
+        assertRanges(new Range[]{upTo(1, false), r(4, false, 6, false), from(10, false)},
+                ranges(r(1, 4), r(6, 10)).not());
+    }
+
+    @Test
+    void notIsAnInvolution() {
+        Ranges original = ranges(r(1, 4), r(6, 10));
+        assertRanges(new Range[]{r(1, 4), r(6, 10)}, original.not().not());
     }
 }
