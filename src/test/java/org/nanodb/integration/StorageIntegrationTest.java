@@ -113,7 +113,7 @@ public class StorageIntegrationTest {
         
         // Update some records
         int updated = table.update(
-            new ComparisonCondition("age", ComparisonOperation.EQUAL, 30),
+            new Condition.Comparison("age", ComparisonOperation.EQUAL, 30),
             row -> {
                 row.put("age", 31);
                 return row;
@@ -125,7 +125,7 @@ public class StorageIntegrationTest {
         
         // Delete some records
         int deleted = table.delete(
-            new ComparisonCondition("age", ComparisonOperation.EQUAL, 31),
+            new Condition.Comparison("age", ComparisonOperation.EQUAL, 31),
             5
         );
         

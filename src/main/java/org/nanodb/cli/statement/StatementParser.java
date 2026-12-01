@@ -208,7 +208,7 @@ public class StatementParser {
                     }
                 }
             } else {
-                statement.whereCondition = BooleanCondition.TRUE;
+                statement.whereCondition = Condition.TRUE;
             }
             return PrepareResult.SUCCESS;
         } else if (inputLower.startsWith("update ")) {
@@ -258,7 +258,7 @@ public class StatementParser {
                     }
                 }
             } else {
-                statement.whereCondition = BooleanCondition.TRUE;
+                statement.whereCondition = Condition.TRUE;
             }
             return PrepareResult.SUCCESS;
         } else if (inputLower.startsWith("delete from ")) {
@@ -302,7 +302,7 @@ public class StatementParser {
                     }
                 }
             } else {
-                statement.whereCondition = BooleanCondition.TRUE;
+                statement.whereCondition = Condition.TRUE;
             }
             return PrepareResult.SUCCESS;
         }
@@ -346,7 +346,7 @@ public class StatementParser {
         
         Condition cond = parseAndExpression(parts.get(0));
         for (int i = 1; i < parts.size(); i++) {
-            cond = new OrCondition(cond, parseAndExpression(parts.get(i)));
+            cond = new Condition.Or(cond, parseAndExpression(parts.get(i)));
         }
         return cond;
     }
@@ -383,7 +383,7 @@ public class StatementParser {
         
         Condition cond = parsePrimaryCondition(parts.get(0));
         for (int i = 1; i < parts.size(); i++) {
-            cond = new AndCondition(cond, parsePrimaryCondition(parts.get(i)));
+            cond = new Condition.And(cond, parsePrimaryCondition(parts.get(i)));
         }
         return cond;
     }
@@ -464,6 +464,6 @@ public class StatementParser {
         if (val.startsWith("'") && val.endsWith("'")) {
             val = val.substring(1, val.length() - 1);
         }
-        return new ComparisonCondition(col, op, val);
+        return new Condition.Comparison(col, op, val);
     }
 }

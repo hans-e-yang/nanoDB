@@ -63,7 +63,7 @@ public class ORMIntegrationTest {
             
             // Update
             db.students.update(
-                new ComparisonCondition("id", ComparisonOperation.EQUAL, 1),
+                new Condition.Comparison("id", ComparisonOperation.EQUAL, 1),
                 student -> {
                     student.grade = 98;
                     return student;
@@ -76,7 +76,7 @@ public class ORMIntegrationTest {
             
             // Delete
             db.students.delete(
-                new ComparisonCondition("id", ComparisonOperation.EQUAL, 1),
+                new Condition.Comparison("id", ComparisonOperation.EQUAL, 1),
                 1
             );
             
@@ -116,7 +116,7 @@ public class ORMIntegrationTest {
             
             // Delete from one table shouldn't affect the other
             db.students.delete(
-                new ComparisonCondition("id", ComparisonOperation.EQUAL, 1),
+                new Condition.Comparison("id", ComparisonOperation.EQUAL, 1),
                 1
             );
             

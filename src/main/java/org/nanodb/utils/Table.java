@@ -1,7 +1,6 @@
 package org.nanodb.utils;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.condition.BooleanCondition;
 import org.nanodb.internal.condition.Condition;
 
 import java.util.ArrayList;
@@ -11,7 +10,7 @@ import java.util.function.Function;
 public abstract class Table<T> {
 
     // Returns all values that match the select statement
-    public List<T> selectAll() throws MissingWhereConditionException { return select(BooleanCondition.TRUE); }
+    public List<T> selectAll() throws MissingWhereConditionException { return select(Condition.TRUE); }
     public List<T> select(Condition condition) throws MissingWhereConditionException { return select(condition, Integer.MAX_VALUE); }
     public abstract List<T> select(Condition condition, int limit) throws MissingWhereConditionException;
 
