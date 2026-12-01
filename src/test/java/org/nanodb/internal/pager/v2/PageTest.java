@@ -1,4 +1,4 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v2;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +23,7 @@ public class PageTest {
     @Test
     public void readsAndWritesThroughByteBuffer() {
         ByteBuffer buffer = ByteBuffer.allocate(16);
-        Page page = new Page(1, buffer);
+        Page page = new Page(1, buffer, null, false);
 
         page.write(new Int32Type(), 42);
         assertEquals(4, page.getPosition());
@@ -35,7 +35,7 @@ public class PageTest {
     @Test
     public void rejectsDirectBuffer() {
         assertThrows(IllegalArgumentException.class,
-                () -> new Page(1, ByteBuffer.allocateDirect(16)));
+                () -> new Page(1, ByteBuffer.allocateDirect(16), null, false));
     }
 
     @Test
@@ -43,7 +43,7 @@ public class PageTest {
         Path file = dir.resolve("page.bin");
         try (FileChannel channel = FileChannel.open(file,
                 StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            Page page = new Page(3, ByteBuffer.allocate(64));
+            Page page = new Page(3, ByteBuffer.allocate(64), null, false);
             page.write(new Int32Type(), 99);
             assertEquals(4, page.getPosition());
 
@@ -59,7 +59,7 @@ public class PageTest {
 
     @Test
     public void mergedDirtySortsJoinsAndDeduplicatesRanges() {
-        Page page = new Page(1, ByteBuffer.allocate(64));
+        Page page = new Page(1, ByteBuffer.allocate(64), null, false);
 
         page.writeBytes(20, new byte[8]);   // [20, 28)
         page.writeBytes(0, new byte[4]);    // [0, 4)
@@ -79,7 +79,7 @@ public class PageTest {
 
     @Test
     public void mergedDirtyIsEmptyWithoutWrites() {
-        Page page = new Page(1, ByteBuffer.allocate(16));
+        Page page = new Page(1, ByteBuffer.allocate(16), null, false);
         assertTrue(page.mergedPending().isEmpty());
     }
 }

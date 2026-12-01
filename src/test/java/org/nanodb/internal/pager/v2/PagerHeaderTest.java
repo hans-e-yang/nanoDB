@@ -1,30 +1,29 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v2;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.internal.pager.v2.io.PageIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class PagerHeaderTest {
 
     @Test
     public void writesAndReadsPageSize(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("header.ndb");
-        PageIO reader = new PageIO(file.toString());
-        try {
-            assertNull(reader.readHeader());
 
-            reader.writeHeader(new PageHeader(8192).toBuffer());
+        try (PageIO pager = new PageIO(file.toString(), 8192)) {
+            assertEquals(8192, pager.getHeader().getPageSize());
+        }
 
-            assertEquals(8192, PageHeader.fromBytes(reader.readHeader()).getPageSize());
-        } finally {
-            reader.close();
+        // The stored page size wins over the constructor default.
+        try (PageIO reopened = new PageIO(file.toString(), 4096)) {
+            assertEquals(8192, reopened.getHeader().getPageSize());
         }
     }
 
@@ -33,12 +32,7 @@ public class PagerHeaderTest {
         Path file = dir.resolve("short.ndb");
         Files.write(file, new byte[32]);
 
-        PageIO reader = new PageIO(file.toString());
-        try {
-            assertThrows(IOException.class, reader::readHeader);
-        } finally {
-            reader.close();
-        }
+        assertThrows(IOException.class, () -> new PageIO(file.toString(), 4096));
     }
 
     @Test
@@ -46,11 +40,6 @@ public class PagerHeaderTest {
         Path file = dir.resolve("bad-magic.ndb");
         Files.write(file, new byte[PageHeader.HEADER_SIZE]);
 
-        PageIO reader = new PageIO(file.toString());
-        try {
-            assertThrows(IOException.class, () -> PageHeader.fromBytes(reader.readHeader()));
-        } finally {
-            reader.close();
-        }
+        assertThrows(IOException.class, () -> new PageIO(file.toString(), 4096));
     }
 }
