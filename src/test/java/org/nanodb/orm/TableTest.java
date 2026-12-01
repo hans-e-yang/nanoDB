@@ -50,12 +50,6 @@ public class TableTest {
 		public Person() {}
 	}
 
-	public static class UnknownModel extends BaseModel {
-		public int id;
-		public String unknownField;
-		public UnknownModel() {}
-	}
-
 	// ==================== Test Infrastructure ====================
 
 	/** Generic fake InternalTable that works with any schema */
@@ -127,29 +121,6 @@ public class TableTest {
 			new Pair<>("id", new Int32Type()),
 			new Pair<>("name", new VarCharType(50))
 		));
-	}
-
-	private static StructType unknownTypeSchema() {
-		List<Pair<String, DataType<?>>> fields = new ArrayList<>();
-		fields.add(new Pair<>("id", new Int32Type()));
-		fields.add(new Pair<>("unknownField", new DataType<String>() {
-			@Override public String fromBytes(java.nio.ByteBuffer bytes, int offset) {
-				byte[] data = new byte[byteSize()];
-				java.nio.ByteBuffer source = bytes.duplicate();
-				source.position(offset);
-				source.get(data);
-				return new String(data);
-			}
-			@Override public void writeBytes(java.nio.ByteBuffer bytes, int offset, String value) {
-				byte[] data = value.getBytes();
-				java.nio.ByteBuffer target = bytes.duplicate();
-				target.position(offset);
-				target.put(data, 0, Math.min(data.length, byteSize()));
-			}
-			@Override public int byteSize() { return 100; }
-			@Override public <T2> T2 accept(DataTypeVisitor<T2> visitor) { return null; }
-		}));
-		return new StructType(fields);
 	}
 
 	// ==================== Basic CRUD Operations ====================
@@ -479,20 +450,6 @@ public class TableTest {
 			assertEquals(new Date(0), stored.get("dateField"));
 			assertArrayEquals(new byte[0], (byte[]) stored.get("bytesField"));
 			assertEquals(List.of(), stored.get("listField"));
-		}
-
-		@Test
-		@DisplayName("Unknown data type falls back to empty string default")
-		void testUnknownTypeFallback() {
-			FakeInternalTable internal = new FakeInternalTable(unknownTypeSchema());
-			Table<UnknownModel> table = new Table<>(internal, UnknownModel.class);
-
-			UnknownModel m = new UnknownModel();
-			m.id = 1;
-			m.unknownField = null;
-			table.insert(List.of(m));
-
-			assertEquals("", internal.getRows().get(0).get("unknownField"));
 		}
 	}
 

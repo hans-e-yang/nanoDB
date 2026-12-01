@@ -2,7 +2,7 @@ package org.nanodb.internal.primitives;
 
 import java.nio.ByteBuffer;
 
-public class BytesType implements DataType<byte[]> {
+public final class BytesType implements DataType<byte[]> {
     private final int length;
 
     public BytesType(int length) {
@@ -47,6 +47,4 @@ public class BytesType implements DataType<byte[]> {
         }
     }
 
-    @Override
-    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }
