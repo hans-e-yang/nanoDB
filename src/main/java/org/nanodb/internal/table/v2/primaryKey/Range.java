@@ -1,0 +1,89 @@
+package org.nanodb.internal.table.v2.primaryKey;
+
+/**
+ * A single (possibly unbounded) interval {@code [start, end]} over keys.
+ */
+public record Range(ExtendedType start, ExtendedType end) {
+    /** The empty range, containing no keys. */
+    public static final Range empty = new Range(null, null);
+    /** The range containing every key. */
+    public static final Range unbound = new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.Infinity.POSITIVE);
+
+    public boolean isEmpty() {
+        return start == null && end == null;
+    }
+
+    /**
+     * True when there is no gap between {@code this} (assumed to start no
+     * later than {@code other}) and {@code other}. Overlapping and merely
+     * touching ranges both count as contiguous.
+     *
+     * <p>Keys are treated as continuous, so ranges that merely abut without
+     * sharing a point (e.g. {@code [1,4]} and {@code [5,10]}) stay separate;
+     * only ranges that overlap or meet at a shared endpoint merge.</p>
+     */
+    boolean contiguousWith(Range other) {
+        int c = end.compareTo(other.start);
+        if (c < 0) {
+            return false; // this ends before other begins
+        }
+        if (c > 0) {
+            return true; // they overlap
+        }
+        return end.isInclusive() || other.start.isInclusive();
+    }
+
+    /**
+     * The hull of this range and {@code other}. The caller guarantees they
+     * are contiguous (see {@link #contiguousWith(Range)}).
+     */
+    Range union(Range other) {
+        ExtendedType lo = min(start, other.start, start.isInclusive() || other.start.isInclusive());
+        ExtendedType hi = max(end, other.end, end.isInclusive() || other.end.isInclusive());
+        return new Range(lo, hi);
+    }
+
+    /**
+     * The intersection of this range and {@code other}, or {@link #empty}
+     * when they are disjoint.
+     */
+    Range intersect(Range other) {
+        if (isEmpty() || other.isEmpty()) {
+            return empty;
+        }
+        ExtendedType lo = max(start, other.start, start.isInclusive() && other.start.isInclusive());
+        ExtendedType hi = min(end, other.end, end.isInclusive() && other.end.isInclusive());
+        if (lo.compareTo(hi) > 0 || (lo.compareTo(hi) == 0 && !(lo.isInclusive() && hi.isInclusive()))) {
+            return empty;
+        }
+        return new Range(lo, hi);
+    }
+
+    private static ExtendedType min(ExtendedType a, ExtendedType b, boolean inclusiveWhenEqual) {
+        int c = a.compareTo(b);
+        if (c < 0) {
+            return a;
+        }
+        if (c > 0) {
+            return b;
+        }
+        return withInclusive(a, inclusiveWhenEqual);
+    }
+
+    private static ExtendedType max(ExtendedType a, ExtendedType b, boolean inclusiveWhenEqual) {
+        int c = a.compareTo(b);
+        if (c > 0) {
+            return a;
+        }
+        if (c < 0) {
+            return b;
+        }
+        return withInclusive(a, inclusiveWhenEqual);
+    }
+
+    private static ExtendedType withInclusive(ExtendedType bound, boolean inclusive) {
+        return bound instanceof ExtendedType.Finite f ? new ExtendedType.Finite(f.value(), inclusive) : bound;
+    }
+}
+
+
