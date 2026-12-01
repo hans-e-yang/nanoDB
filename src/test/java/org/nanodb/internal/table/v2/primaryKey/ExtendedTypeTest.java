@@ -12,11 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExtendedTypeTest {
 
-    private static final ExtendedType NEG = ExtendedType.Infinity.NEGATIVE;
-    private static final ExtendedType POS = ExtendedType.Infinity.POSITIVE;
+    private static final ExtendedType<?> NEG = ExtendedType.Infinity.NEGATIVE;
+    private static final ExtendedType<?> POS = ExtendedType.Infinity.POSITIVE;
 
-    private static ExtendedType finite(double value, boolean inclusive) {
-        return new ExtendedType.Finite(value, inclusive);
+    private static ExtendedType<Double> finite(double value, boolean inclusive) {
+        return new ExtendedType.Finite<>(value, inclusive);
     }
 
     // --- ordering: finite vs infinity --------------------------------------------
@@ -81,7 +81,7 @@ class ExtendedTypeTest {
 
     @Test
     void finiteEqualityIncludesValueAndInclusivity() {
-        assertEquals(finite(5, true), new ExtendedType.Finite(5, true));
+        assertEquals(finite(5, true), new ExtendedType.Finite<>(5.0, true));
         assertNotEquals(finite(5, true), finite(5, false));
         assertNotEquals(finite(5, true), finite(6, true));
     }
@@ -92,18 +92,31 @@ class ExtendedTypeTest {
         assertEquals(NEG, ExtendedType.Infinity.NEGATIVE);
     }
 
+    // --- any comparable key type -------------------------------------------------
+
+    @Test
+    void worksWithAnyComparableKeyType() {
+        ExtendedType<String> apple = new ExtendedType.Finite<>("apple", true);
+        ExtendedType<String> zebra = new ExtendedType.Finite<>("zebra", true);
+
+        assertTrue(apple.compareTo(zebra) < 0);
+        assertTrue(zebra.compareTo(apple) > 0);
+        assertTrue(NEG.compareTo(apple) < 0);
+        assertTrue(POS.compareTo(zebra) > 0);
+    }
+
     // --- total order -------------------------------------------------------------
 
     @Test
     void compareToGivesATotalOrder() {
-        List<ExtendedType> numbers = new ArrayList<>(List.of(
+        List<ExtendedType<?>> numbers = new ArrayList<>(List.of(
                 POS,
                 finite(1, false),
                 NEG,
                 finite(0, true),
                 finite(1, true)));
 
-        numbers.sort(ExtendedType::compareTo);
+        numbers.sort((a, b) -> a.compareTo(b));
 
         assertEquals(List.of(
                 NEG,

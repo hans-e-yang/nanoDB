@@ -79,6 +79,19 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return value;
     }
 
+    // Various read operations
+    /** Reads using the DataType object */
+    public <T> T read(DataType<T> type, int offset) {
+        int size = type.byteSize();
+        if (buffer.remaining() < size) {
+            throw new IllegalArgumentException("Reading " + size + " bytes past the end of page " + id);
+        }
+
+        T value = type.fromBytes(buffer, offset);
+        buffer.position(buffer.position() + size);
+        return value;
+    }
+
     /** Reads one bit using the same little-endian bit order as {@link org.nanodb.utils.Bits}. */
     public boolean readBit(int bitOffset) {
         int byteOffset = bitOffset >>> 3;

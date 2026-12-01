@@ -18,6 +18,7 @@ public interface Page {
     Page seek(int position);
 
     <T> T read(DataType<T> type);
+    <T> T read(DataType<T> type, int offset);
 
     <T> Page write(DataType<T> type, T value);
 
