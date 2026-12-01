@@ -105,6 +105,8 @@ public class ValueParser {
             case Condition.Or or -> new Condition.Or(
                     parseConditionValues(or.left(), schema),
                     parseConditionValues(or.right(), schema));
+            case Condition.Not not -> new Condition.Not(
+                    parseConditionValues(not.condition(), schema));
         };
     }
 

@@ -10,10 +10,10 @@ package org.nanodb.internal.condition;
  * without touching it.</p>
  *
  * <p>Node reference forms: {@code Condition.And}, {@code Condition.Or},
- * {@code Condition.Comparison}, {@code Condition.Boolean}.</p>
+ * {@code Condition.Not}, {@code Condition.Comparison},
+ * {@code Condition.Boolean}.</p>
  */
 public sealed interface Condition {
-
     /** Matches every row. */
     Condition TRUE = new Boolean(true);
 
@@ -21,18 +21,17 @@ public sealed interface Condition {
     Condition FALSE = new Boolean(false);
 
     /** Short-circuiting logical AND. */
-    record And(Condition left, Condition right) implements Condition {
-    }
+    record And(Condition left, Condition right) implements Condition {}
 
     /** Short-circuiting logical OR. */
-    record Or(Condition left, Condition right) implements Condition {
-    }
+    record Or(Condition left, Condition right) implements Condition {}
 
     /** Compares a (possibly dotted or indexed) column path against a literal. */
-    record Comparison(String column, ComparisonOperation op, Object value) implements Condition {
-    }
+    record Comparison(String column, ComparisonOperation op, Object value) implements Condition {}
 
     /** Constant condition, used for {@link #TRUE} and {@link #FALSE}. */
-    record Boolean(boolean value) implements Condition {
-    }
+    record Boolean(boolean value) implements Condition {}
+
+    /** Logical negation. */
+    record Not(Condition condition) implements Condition {}
 }
