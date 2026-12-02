@@ -1,0 +1,105 @@
+package org.nanodb.internal.table.v2;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.primitives.Int32Type;
+import org.nanodb.internal.primitives.StructType;
+import org.nanodb.internal.primitives.VarCharType;
+import org.nanodb.internal.table.v2.node.BTreeNode;
+import org.nanodb.internal.table.v2.node.InternalNode;
+import org.nanodb.internal.table.v2.node.LeafNode;
+import org.nanodb.utils.Pair;
+
+/**
+ * Shared fixtures for the v2 B+tree tests: a two-column row type, leaves and
+ * internal nodes built from key lists, and one ready-made four-leaf table.
+ */
+final class BTreeTestSupport {
+
+    static final String KEY_ID = "id";
+    static final String NAME = "name";
+
+    private BTreeTestSupport() {
+    }
+
+    static StructType rowType() {
+        return new StructType(List.of(
+                new Pair<>(KEY_ID, new Int32Type()),
+                new Pair<>(NAME, new VarCharType(8))));
+    }
+
+    static Map<String, Object> row(int id) {
+        return Map.of(KEY_ID, id, NAME, "n" + id);
+    }
+
+    static LeafNode leaf(PageIO pager, int... ids) {
+        LeafNode leaf = new LeafNode(pager.createPage(), rowType(), KEY_ID);
+        leaf.initialize();
+        for (int i = 0; i < ids.length; i++) {
+            leaf.writeRow(i, row(ids[i]));
+        }
+        leaf.setCount(ids.length);
+        return leaf;
+    }
+
+    /**
+     * Builds an internal node from {@code first} followed by alternating
+     * separator keys and children: {@code internal(p, l1, 10, l2, 30, l3)}.
+     */
+    static InternalNode internal(PageIO pager, BTreeNode first, Object... separatorsThenChildren) {
+        InternalNode node = new InternalNode(pager.createPage(), rowType(), KEY_ID);
+        node.initialize();
+        node.setFirstChild(first.pageId());
+        int count = separatorsThenChildren.length / 2;
+        for (int i = 0; i < count; i++) {
+            int separator = (Integer) separatorsThenChildren[2 * i];
+            BTreeNode child = (BTreeNode) separatorsThenChildren[2 * i + 1];
+            node.writeSeparator(i, separator, child.pageId());
+        }
+        node.setCount(count);
+        return node;
+    }
+
+    /**
+     * <pre>
+     *                 root
+     *            ┌─────┴─────┐
+     *           I1 (20)      I2
+     *         ┌──┴──┐      ┌──┴──┐
+     *        L1    L2     L3    L4
+     *     {1,2,3} {10,11,12} {20,21,22} {30,31,32}
+     * </pre>
+     */
+    static BPlusTreeTable sampleTable(PageIO pager) {
+        LeafNode l1 = leaf(pager, 1, 2, 3);
+        LeafNode l2 = leaf(pager, 10, 11, 12);
+        LeafNode l3 = leaf(pager, 20, 21, 22);
+        LeafNode l4 = leaf(pager, 30, 31, 32);
+
+        InternalNode i1 = internal(pager, l1, 10, l2);
+        InternalNode i2 = internal(pager, l3, 30, l4);
+        InternalNode root = internal(pager, i1, 20, i2);
+
+        return new BPlusTreeTable(pager, rowType(), root.pageId(), KEY_ID);
+    }
+
+    static List<Integer> ids(List<Map<String, Object>> rows) {
+        List<Integer> ids = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            ids.add((Integer) row.get(KEY_ID));
+        }
+        return ids;
+    }
+
+    static String nameOf(List<Map<String, Object>> rows, int id) {
+        for (Map<String, Object> row : rows) {
+            if (row.get(KEY_ID).equals(id)) {
+                return (String) row.get(NAME);
+            }
+        }
+        throw new AssertionError("No row with id " + id);
+    }
+}

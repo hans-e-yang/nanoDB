@@ -3,7 +3,6 @@ package org.nanodb.internal.table.v2;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
@@ -11,60 +10,23 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.pager.v2.io.PageIO;
-import org.nanodb.internal.primitives.Int32Type;
-import org.nanodb.internal.primitives.StructType;
-import org.nanodb.internal.primitives.VarCharType;
-import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
 import org.nanodb.internal.table.v2.node.LeafNode;
 import org.nanodb.internal.table.v2.node.LeafNodeCursor;
 import org.nanodb.internal.table.v2.primaryKey.ExtendedType;
 import org.nanodb.internal.table.v2.primaryKey.Range;
 import org.nanodb.internal.table.v2.primaryKey.Ranges;
-import org.nanodb.utils.Pair;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.KEY_ID;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.internal;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.leaf;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.rowType;
 
 class BTreeCursorTest {
-
-    private static final String KEY_ID = "id";
-
-    private static StructType rowType() {
-        return new StructType(List.of(
-                new Pair<>("id", new Int32Type()),
-                new Pair<>("name", new VarCharType(8))));
-    }
-
-    private static LeafNode leaf(PageIO pager, int... ids) {
-        LeafNode leaf = new LeafNode(pager.createPage(), rowType(), KEY_ID);
-        leaf.initialize();
-        for (int i = 0; i < ids.length; i++) {
-            leaf.writeRow(i, Map.of("id", ids[i], "name", "n" + ids[i]));
-        }
-        leaf.setCount(ids.length);
-        return leaf;
-    }
-
-    /**
-     * Builds an internal node from {@code first} followed by alternating
-     * separator keys and children: {@code internal(p, l1, 10, l2, 30, l3)}.
-     */
-    private static InternalNode internal(PageIO pager, BTreeNode first, Object... separatorsThenChildren) {
-        InternalNode node = new InternalNode(pager.createPage(), rowType(), KEY_ID);
-        node.initialize();
-        node.setFirstChild(first.pageId());
-        int count = separatorsThenChildren.length / 2;
-        for (int i = 0; i < count; i++) {
-            int separator = (Integer) separatorsThenChildren[2 * i];
-            BTreeNode child = (BTreeNode) separatorsThenChildren[2 * i + 1];
-            node.writeSeparator(i, separator, child.pageId());
-        }
-        node.setCount(count);
-        return node;
-    }
 
     /** Identifies each returned leaf by its lowest key. */
     private static List<Integer> drain(BTreeCursor cursor) {
