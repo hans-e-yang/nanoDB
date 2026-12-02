@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.table.v2.node.InternalNode;
 import org.nanodb.internal.table.v2.node.LeafNode;
 import org.nanodb.internal.table.v2.node.LeafNodeCursor;
@@ -75,7 +75,7 @@ class BTreeCursorTest {
     private record Tree(LeafNode l1, LeafNode l2, LeafNode l3, LeafNode l4, InternalNode root) {
     }
 
-    private static Tree tree(PageIO pager) {
+    private static Tree tree(Pager pager) {
         LeafNode l1 = leaf(pager, 1, 2);
         LeafNode l2 = leaf(pager, 10, 20);
         LeafNode l3 = leaf(pager, 30, 40);
@@ -87,13 +87,13 @@ class BTreeCursorTest {
         return new Tree(l1, l2, l3, l4, root);
     }
 
-    private static BTreeCursor cursor(PageIO pager, Tree tree, Ranges ranges) {
+    private static BTreeCursor cursor(Pager pager, Tree tree, Ranges ranges) {
         return new BTreeCursor(pager, rowType(), KEY_ID, tree.root(), ranges);
     }
 
     @Test
     void unboundVisitsEveryLeafLeftToRight(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("unbound.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "unbound.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(1, 10, 30, 50), drain(cursor(pager, tree, unbound())));
         }
@@ -101,7 +101,7 @@ class BTreeCursorTest {
 
     @Test
     void pointPrunesToTheOneLeafThatCanHoldIt(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("point.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "point.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(10), drain(cursor(pager, tree, point(20))));
         }
@@ -109,7 +109,7 @@ class BTreeCursorTest {
 
     @Test
     void pointOnASeparatorGoesToTheRightChild(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("separator.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "separator.ndb")) {
             Tree tree = tree(pager);
             // child[0] is strictly below 30, child[1] includes 30.
             assertEquals(List.of(30), drain(cursor(pager, tree, point(30))));
@@ -118,7 +118,7 @@ class BTreeCursorTest {
 
     @Test
     void halfOpenRangeStaysInsideOneLeaf(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("halfopen.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "halfopen.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(10), drain(cursor(pager, tree, between(10, true, 30, false))));
         }
@@ -126,7 +126,7 @@ class BTreeCursorTest {
 
     @Test
     void greaterOrEqualStartsAtTheMatchingSubtree(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("atleast.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "atleast.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(50), drain(cursor(pager, tree, atLeast(50))));
         }
@@ -134,7 +134,7 @@ class BTreeCursorTest {
 
     @Test
     void lessThanStopsAtTheMatchingSubtree(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("below.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "below.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(1), drain(cursor(pager, tree, below(10))));
         }
@@ -142,7 +142,7 @@ class BTreeCursorTest {
 
     @Test
     void multipleRangesVisitEachMatchingBranch(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("multi.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "multi.ndb")) {
             Tree tree = tree(pager);
             Ranges ranges = new Ranges(List.of(
                     range(20, true, 20, true),
@@ -153,7 +153,7 @@ class BTreeCursorTest {
 
     @Test
     void emptyRequirementVisitsNothing(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("empty.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "empty.ndb")) {
             Tree tree = tree(pager);
             assertEquals(List.of(), drain(cursor(pager, tree, new Ranges(List.of()))));
         }
@@ -161,7 +161,7 @@ class BTreeCursorTest {
 
     @Test
     void aChildSpanIsClippedToItsParent(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("clip.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "clip.ndb")) {
             Tree tree = tree(pager);
 
             // I1 is entered for 5. L2's raw range is [10, +inf), which contains
@@ -177,7 +177,7 @@ class BTreeCursorTest {
 
     @Test
     void hasNextIsIdempotentAndNextThrowsAtTheEnd(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("contract.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "contract.ndb")) {
             Tree tree = tree(pager);
             BTreeCursor cursor = cursor(pager, tree, unbound());
 
@@ -197,7 +197,7 @@ class BTreeCursorTest {
 
     @Test
     void tableCursorUsesTheConditionToNarrow(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("table.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "table.ndb")) {
             Tree tree = tree(pager);
             BPlusTreeTable table = new BPlusTreeTable(pager, rowType(), tree.root().pageId(), KEY_ID);
 

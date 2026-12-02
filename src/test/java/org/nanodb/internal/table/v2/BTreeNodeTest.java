@@ -7,7 +7,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.pager.v2.api.Page;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.VarCharType;
@@ -34,13 +34,13 @@ public class BTreeNodeTest {
         return Map.of("id", id, "name", name);
     }
 
-    private static Page newPage(PageIO pager) {
+    private static Page newPage(Pager pager) {
         return pager.createPage();
     }
 
     @Test
     public void leafRoundTripsRowsAndExtractsKeys(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("leaf.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "leaf.ndb")) {
             LeafNode node = new LeafNode(newPage(pager), rowType(), KEY_ID);
             node.initialize();
 
@@ -62,7 +62,7 @@ public class BTreeNodeTest {
 
     @Test
     public void internalNodeStoresSeparatorsAndChildren(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("internal.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "internal.ndb")) {
             InternalNode node = new InternalNode(newPage(pager), rowType(), KEY_ID);
             node.initialize();
 
@@ -82,7 +82,7 @@ public class BTreeNodeTest {
 
     @Test
     public void openReadsKindFromPage(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("open.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "open.ndb")) {
             LeafNode leaf = new LeafNode(newPage(pager), rowType(), KEY_ID);
             leaf.initialize();
             assertTrue(BTreeNode.open(pager.readPage(leaf.pageId()), rowType(), KEY_ID) instanceof LeafNode);
@@ -95,7 +95,7 @@ public class BTreeNodeTest {
 
     @Test
     public void unknownKeyColumnIsRejected(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("badkey.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "badkey.ndb")) {
             assertThrows(IllegalArgumentException.class,
                     () -> new LeafNode(newPage(pager), rowType(), "missing"));
         }
@@ -103,7 +103,7 @@ public class BTreeNodeTest {
 
     @Test
     public void stringKeyIsReadFromConfiguredColumn(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("stringkey.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "stringkey.ndb")) {
             LeafNode node = new LeafNode(newPage(pager), rowType(), "name");
             node.initialize();
 

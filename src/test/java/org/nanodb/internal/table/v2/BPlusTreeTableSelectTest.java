@@ -9,7 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -28,7 +28,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void selectAllReturnsEveryRowInKeyOrder(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("selectall.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "selectall.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(List.of(1, 2, 3, 10, 11, 12, 20, 21, 22, 30, 31, 32),
@@ -38,7 +38,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void keyConditionNarrowsTheLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("key.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "key.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 21);
@@ -48,7 +48,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void separatorKeyIsFoundInTheRightChild(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("separator.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "separator.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.EQUAL, 20);
@@ -58,7 +58,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void nonKeyConditionFiltersRowsWithinTheVisitedLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("nonkey.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "nonkey.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             // The key is unconstrained, so every leaf is visited; the leaf
@@ -70,7 +70,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void andConditionIntersectsTheKeyRange(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("and.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "and.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.And(
@@ -83,7 +83,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void limitStopsAtTheRequestedCount(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("limit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "limit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(List.of(1, 2, 3, 10, 11), ids(table.select(Condition.TRUE, 5)));
@@ -92,7 +92,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void limitAtALeafBoundaryDoesNotSpillIntoTheNextLeaf(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("boundary.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "boundary.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(List.of(1, 2, 3), ids(table.select(Condition.TRUE, 3)));
@@ -101,7 +101,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void limitIsNotExceededAfterCrossingLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("crosslimit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "crosslimit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 11);
@@ -111,7 +111,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void limitZeroReturnsNothing(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("zerolimit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "zerolimit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(List.of(), table.select(Condition.TRUE, 0));
@@ -120,7 +120,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void selectDoesNotReturnAPhantomRowPastTheLastEntry(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("phantom.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "phantom.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             // A zero-filled slot would read back as id 0, which also matches
@@ -132,7 +132,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void selectOnAFreshlyCreatedTableReturnsNothing(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("empty.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "empty.ndb")) {
             int rootId = pager.createPage().getId();
             BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), rootId, KEY_ID);
 
@@ -144,7 +144,7 @@ class BPlusTreeTableSelectTest {
 
     @Test
     void nullConditionIsRejected(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("null.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "null.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertThrows(MissingWhereConditionException.class, () -> table.select(null));

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,7 +25,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void deleteByKeyRangeRemovesMatchingRowsAndReturnsTheCount(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("delete.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "delete.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 20);
@@ -37,7 +37,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void nonKeyConditionDeletesWithinLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("nonkey.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "nonkey.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(NAME, ComparisonOperation.EQUAL, "n11");
@@ -50,7 +50,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void consecutiveRowsInTheSameLeafAreAllDeleted(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("consecutive.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "consecutive.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             // 11 and 12 sit next to each other. After 11 is removed, 12 shifts
@@ -66,7 +66,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void limitStopsAfterNDeletesAcrossLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("limit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "limit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 11);
@@ -79,7 +79,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void limitZeroDeletesNothing(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("zerolimit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "zerolimit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(0, table.delete(Condition.TRUE, 0));
@@ -89,7 +89,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void emptyingALeafLeavesItInTheTreeButItYieldsNoRows(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("emptyleaf.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "emptyleaf.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             // Delete every row of L1; the leaf itself is not reclaimed (WIP).
@@ -111,7 +111,7 @@ class BPlusTreeTableDeleteTest {
 
     @Test
     void nullConditionIsRejected(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("null.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "null.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertThrows(MissingWhereConditionException.class, () -> table.delete(null));

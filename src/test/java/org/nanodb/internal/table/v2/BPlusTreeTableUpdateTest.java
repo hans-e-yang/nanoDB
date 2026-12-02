@@ -9,7 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,7 +31,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void updateRewritesMatchingRowsAndReturnsTheCount(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("update.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "update.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 20);
@@ -47,7 +47,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void nonKeyConditionFiltersWithinLeavesAndSeesTheOldRow(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("nonkey.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "nonkey.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             // The function changes the very column the condition uses. If the
@@ -66,7 +66,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void limitStopsAfterNUpdatesAcrossLeaves(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("limit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "limit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.GREATER_EQUALS, 11);
@@ -84,7 +84,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void limitZeroUpdatesNothing(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("zerolimit.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "zerolimit.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertEquals(0, table.update(Condition.TRUE, BPlusTreeTableUpdateTest::rename, 0));
@@ -97,7 +97,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void keyChangingUpdateIsRejected(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("keychange.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "keychange.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.EQUAL, 11);
@@ -111,7 +111,7 @@ class BPlusTreeTableUpdateTest {
 
     @Test
     void nullConditionIsRejected(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("null.ndb").toString(), 4096)) {
+        try (Pager pager = BTreeTestSupport.openPager(dir, "null.ndb")) {
             BPlusTreeTable table = sampleTable(pager);
 
             assertThrows(MissingWhereConditionException.class,

@@ -1,9 +1,12 @@
 package org.nanodb.internal.table.v2;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
@@ -22,7 +25,21 @@ final class BTreeTestSupport {
     static final String KEY_ID = "id";
     static final String NAME = "name";
 
+    private static final int PAGE_SIZE = 4096;
+
     private BTreeTestSupport() {
+    }
+
+    /**
+     * Creates the page store a test runs against.
+     *
+     * <p>The declared type is {@link Pager}, so tests only depend on the pager
+     * contract. This method currently returns a real {@link PageIO}; swapping
+     * in an in-memory pager later is a change to this one method and nothing
+     * else.</p>
+     */
+    static Pager openPager(Path dir, String filename) throws IOException {
+        return new PageIO(dir.resolve(filename).toString(), PAGE_SIZE);
     }
 
     static StructType rowType() {
@@ -35,7 +52,7 @@ final class BTreeTestSupport {
         return Map.of(KEY_ID, id, NAME, "n" + id);
     }
 
-    static LeafNode leaf(PageIO pager, int... ids) {
+    static LeafNode leaf(Pager pager, int... ids) {
         LeafNode leaf = new LeafNode(pager.createPage(), rowType(), KEY_ID);
         leaf.initialize();
         for (int i = 0; i < ids.length; i++) {
@@ -49,7 +66,7 @@ final class BTreeTestSupport {
      * Builds an internal node from {@code first} followed by alternating
      * separator keys and children: {@code internal(p, l1, 10, l2, 30, l3)}.
      */
-    static InternalNode internal(PageIO pager, BTreeNode first, Object... separatorsThenChildren) {
+    static InternalNode internal(Pager pager, BTreeNode first, Object... separatorsThenChildren) {
         InternalNode node = new InternalNode(pager.createPage(), rowType(), KEY_ID);
         node.initialize();
         node.setFirstChild(first.pageId());
@@ -73,7 +90,7 @@ final class BTreeTestSupport {
      *     {1,2,3} {10,11,12} {20,21,22} {30,31,32}
      * </pre>
      */
-    static BPlusTreeTable sampleTable(PageIO pager) {
+    static BPlusTreeTable sampleTable(Pager pager) {
         LeafNode l1 = leaf(pager, 1, 2, 3);
         LeafNode l2 = leaf(pager, 10, 11, 12);
         LeafNode l3 = leaf(pager, 20, 21, 22);
