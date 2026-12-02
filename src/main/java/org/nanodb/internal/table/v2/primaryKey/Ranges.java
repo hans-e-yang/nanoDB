@@ -21,8 +21,7 @@ public record Ranges(List<Range> ranges) {
 
     /** The set containing exactly one key: {@code [value, value]}. */
     public static Ranges point(Comparable value) {
-        return new Ranges(List.of(
-                new Range(ExtendedType.finite(value, true), ExtendedType.finite(value, true))));
+        return new Ranges(List.of(Range.point(value)));
     }
 
     /**

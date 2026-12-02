@@ -25,6 +25,7 @@ import static org.nanodb.internal.table.v2.BTreeTestSupport.KEY_ID;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.internal;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.leaf;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.rowType;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.tableFor;
 
 class BTreeCursorTest {
 
@@ -199,7 +200,7 @@ class BTreeCursorTest {
     void tableCursorUsesTheConditionToNarrow(@TempDir Path dir) throws Exception {
         try (Pager pager = BTreeTestSupport.openPager(dir, "table.ndb")) {
             Tree tree = tree(pager);
-            BPlusTreeTable table = new BPlusTreeTable(pager, rowType(), tree.root().pageId(), KEY_ID);
+            BPlusTreeTable table = tableFor(pager, tree.root());
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.EQUAL, 20);
             BTreeCursor cursor = table.cursor(condition);

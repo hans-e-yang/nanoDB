@@ -8,6 +8,7 @@ import java.util.function.Function;
 
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.exception.MissingWhereConditionException;
+import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
@@ -211,13 +212,17 @@ public class BPlusTreeTable extends InternalTable {
                 leaf = leaves.next(point);
             }
 
-            // Stay in this leaf while the key belongs to it. When the key is
-            // past every row, the cursor decides whether a later leaf covers
-            // this point; if none does, this leaf is the append target.
-            while (!leaf.seek(key) && leaves.hasNext(point)) {
+            // Advance only while the key is outside this leaf's span. A key in
+            // the span may still be past its rows; that is the append case,
+            // not a reason to move on.
+            while (!leaf.contains(key)) {
+                if (!leaves.hasNext(point)) {
+                    throw new NanoDBException("No leaf spans key " + key);
+                }
                 leaf = leaves.next(point);
             }
 
+            leaf.seek(key); // rejects duplicates
             var split = leaf.insert(row);
 
             if (split != null) {

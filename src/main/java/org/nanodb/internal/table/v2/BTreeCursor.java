@@ -157,7 +157,7 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
             // Open the child node and return if leaf node, otherwise traverse further down
             BTreeNode node = BTreeNode.open(pager.readPage(entry.pageId()), schema, keyColumn);
             if (node instanceof LeafNode leaf) {
-                return new LeafNodeCursor(leaf, pager);
+                return new LeafNodeCursor(leaf, pager, span);
             }
 
             pending.push(new Pending(new InternalNodeCursor((InternalNode) node, pager), span));

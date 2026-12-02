@@ -133,8 +133,7 @@ class BPlusTreeTableSelectTest {
     @Test
     void selectOnAFreshlyCreatedTableReturnsNothing(@TempDir Path dir) throws Exception {
         try (Pager pager = BTreeTestSupport.openPager(dir, "empty.ndb")) {
-            int rootId = pager.createPage().getId();
-            BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), rootId, KEY_ID);
+            BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), KEY_ID);
 
             // The root has no firstChild yet; it must be treated as childless,
             // not as pointing at page 0.

@@ -100,7 +100,25 @@ final class BTreeTestSupport {
         InternalNode i2 = internal(pager, l3, 30, l4);
         InternalNode root = internal(pager, i1, 20, i2);
 
-        return new BPlusTreeTable(pager, rowType(), root.pageId(), KEY_ID);
+        return tableFor(pager, root);
+    }
+
+    /** Wraps {@code root} in a fresh table header page. */
+    static BPlusTreeTable tableFor(Pager pager, BTreeNode root) {
+        var headerPage = pager.createPage();
+        var header = new BPlusTreeHeader(headerPage);
+        header.writeRootId(root.pageId());
+        header.writeKeyColumn(KEY_ID);
+        return new BPlusTreeTable(pager, rowType(), headerPage.getId());
+    }
+
+    /** The live keys of a leaf, in slot order. */
+    static List<Integer> keys(LeafNode node) {
+        List<Integer> keys = new ArrayList<>();
+        for (int i = 0; i < node.count(); i++) {
+            keys.add((Integer) node.keyAt(i));
+        }
+        return keys;
     }
 
     static List<Integer> ids(List<Map<String, Object>> rows) {

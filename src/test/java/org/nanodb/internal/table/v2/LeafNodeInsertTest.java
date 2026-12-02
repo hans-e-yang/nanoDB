@@ -1,8 +1,6 @@
 package org.nanodb.internal.table.v2;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.pager.v2.Page;
@@ -10,16 +8,15 @@ import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.LeafNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.KEY_ID;
+import static org.nanodb.internal.table.v2.BTreeTestSupport.keys;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.row;
 import static org.nanodb.internal.table.v2.BTreeTestSupport.rowType;
 
 /**
- * Tests the byte-level {@link LeafNode#insert}: rows shift right, and a full
- * leaf splits its upper half into a supplied right leaf.
+ * Tests the byte-level {@link LeafNode#insert} and {@link LeafNode#split}:
+ * rows shift right, and a full leaf divides its upper half into a sibling.
  */
 class LeafNodeInsertTest {
 
@@ -27,41 +24,33 @@ class LeafNodeInsertTest {
         return new Page(id, ByteBuffer.allocate(size), null, false);
     }
 
-    private static LeafNode leaf(int id, int size, int... keys) {
+    private static LeafNode leaf(int id, int size, int... ids) {
         LeafNode node = new LeafNode(page(id, size), rowType(), KEY_ID);
         node.initialize();
-        for (int i = 0; i < keys.length; i++) {
-            node.writeRow(i, row(keys[i]));
+        for (int i = 0; i < ids.length; i++) {
+            node.writeRow(i, row(ids[i]));
         }
-        node.setCount(keys.length);
+        node.setCount(ids.length);
         return node;
-    }
-
-    private static List<Integer> keys(LeafNode node) {
-        List<Integer> keys = new ArrayList<>();
-        for (int i = 0; i < node.count(); i++) {
-            keys.add((Integer) node.keyAt(i));
-        }
-        return keys;
     }
 
     @Test
     void insertsAtSlotAndShiftsLaterRowsRight() {
         LeafNode node = leaf(1, 128, 10, 20, 30);
 
-        assertNull(node.insert(1, row(15), null));
+        assertEquals(4, node.insert(1, row(15)));
 
         assertEquals(4, node.count());
-        assertEquals(List.of(10, 15, 20, 30), keys(node));
+        assertEquals(java.util.List.of(10, 15, 20, 30), keys(node));
     }
 
     @Test
     void appendsWhenSlotIsAtTheEnd() {
         LeafNode node = leaf(1, 128, 10, 20);
 
-        assertNull(node.insert(2, row(30), null));
+        assertEquals(3, node.insert(2, row(30)));
 
-        assertEquals(List.of(10, 20, 30), keys(node));
+        assertEquals(java.util.List.of(10, 20, 30), keys(node));
     }
 
     @Test
@@ -70,27 +59,28 @@ class LeafNodeInsertTest {
         LeafNode left = leaf(1, 64, 10, 20, 30);
         LeafNode right = new LeafNode(page(2, 64), rowType(), KEY_ID);
 
-        BTreeNode.Split split = left.insert(3, row(40), right);
+        assertEquals(4, left.insert(3, row(40)));
+        BTreeNode.Split split = left.split(right);
 
-        assertNotNull(split);
         assertEquals(30, split.key());
         assertEquals(2, split.rightPageId());
-        assertEquals(List.of(10, 20), keys(left));
-        assertEquals(List.of(30, 40), keys(right));
+        assertEquals(java.util.List.of(10, 20), keys(left));
+        assertEquals(java.util.List.of(30, 40), keys(right));
     }
 
     @Test
     void rejectsSlotOutsideTheLeaf() {
         LeafNode node = leaf(1, 128, 10);
 
-        assertThrows(IndexOutOfBoundsException.class, () -> node.insert(2, row(20), null));
-        assertThrows(IndexOutOfBoundsException.class, () -> node.insert(-1, row(20), null));
+        assertThrows(IndexOutOfBoundsException.class, () -> node.insert(2, row(20)));
+        assertThrows(IndexOutOfBoundsException.class, () -> node.insert(-1, row(20)));
     }
 
     @Test
-    void splittingWithoutARightLeafFails() {
-        LeafNode node = leaf(1, 64, 10, 20, 30);
+    void rejectsInsertIntoAFullLeaf() {
+        // Capacity is 4, so this leaf is already full.
+        LeafNode node = leaf(1, 64, 10, 20, 30, 40);
 
-        assertThrows(IllegalStateException.class, () -> node.insert(3, row(40), null));
+        assertThrows(IllegalStateException.class, () -> node.insert(4, row(50)));
     }
 }

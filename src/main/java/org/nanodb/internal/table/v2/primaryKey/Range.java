@@ -14,8 +14,17 @@ public record Range(ExtendedType<?> start, ExtendedType<?> end) {
     public static final Range unbound = new Range(
             ExtendedType.Infinity.NEGATIVE, ExtendedType.Infinity.POSITIVE);
 
+    public static Range point(Comparable value) {
+        return new Range(ExtendedType.finite(value, true), ExtendedType.finite(value, true));
+    }
+
     public boolean isEmpty() {
         return start == null && end == null;
+    }
+
+    /** True when {@code key} lies inside this range. */
+    public boolean contains(Comparable key) {
+        return !intersect(point(key)).isEmpty();
     }
 
     /**

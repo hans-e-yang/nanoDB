@@ -9,6 +9,7 @@ import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionEvaluator;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.table.v2.primaryKey.Range;
 
 /**
  * Iterates the {@code count + 1} children together with the key span each
@@ -18,10 +19,17 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
     private int index = 0;
     private final LeafNode node;
     private final Pager pager;
+    private final Range span;
 
-    public LeafNodeCursor(LeafNode node, Pager pager) {
+    public LeafNodeCursor(LeafNode node, Pager pager, Range span) {
         this.node = node;
         this.pager = pager;
+        this.span = span;
+    }
+
+    /** True when {@code key} falls inside the leaf's key span. */
+    public boolean contains(Comparable key) {
+        return span == null || span.contains(key);
     }
 
     @Override
@@ -103,14 +111,21 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
      * Moves the cursor to the first row whose key is greater than or equal to
      * {@code key}, or to the end when every row is smaller.
      *
-     * <p>An insert then lands before any equal keys. The seek only moves
+     * <p>Equal keys are rejected, so the tree stays unique. The seek only moves
      * forward from the current {@code index}, so start from a fresh cursor (or
      * reset it) when re-seeking.</p>
+     *
+     * @throws IllegalArgumentException when a row with {@code key} is already
+     *         present
      */
     public boolean seek(Comparable key) {
         while (index < node.count()
                 && BTreeNode.compareKeys(node.keyAt(index), key) < 0) {
             index++;
+        }
+        if (index < node.count()
+                && BTreeNode.compareKeys(node.keyAt(index), key) == 0) {
+            throw new IllegalArgumentException("Duplicate key: " + key);
         }
         return index < node.count();
     }
