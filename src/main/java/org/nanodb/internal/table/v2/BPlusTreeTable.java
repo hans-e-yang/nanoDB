@@ -1,5 +1,7 @@
 package org.nanodb.internal.table.v2;
 
+import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -48,17 +50,37 @@ public class BPlusTreeTable extends InternalTable {
     public int getInitialId() { return startingBlockId; }
 
     /**
-     * Returns a cursor over the leaves that can satisfy {@code ranges}, in
-     * ascending key order.
+     * Returns a cursor over the leaves that can satisfy {@code condition}, in
+     * ascending key order, based on the indexes.
      */
-    public BTreeCursor cursor(Ranges ranges) {
-        return new BTreeCursor(pager, schema, keyColumn, root, ranges);
+    public BTreeCursor cursor(Condition condition) {
+        return new BTreeCursor(pager, schema, keyColumn, root, Ranges.fromCondition(condition, keyColumn));
     }
 
     @Override
     public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'select'");
+        if (condition == null) {
+            throw new MissingWhereConditionException("Where condition cannot be null");
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        if (limit <= 0) {
+            return results;
+        }
+
+        var leaves = cursor(condition);
+        while (leaves.hasNext() && results.size() < limit) {
+            var leaf = leaves.next();
+            if (leaf == null) break;
+
+            while (results.size() < limit) {
+                var entry = leaf.next(condition);
+                if (entry == null) break;
+
+                results.add(entry);
+            }
+        }
+
+        return results;
     }
 
     @Override

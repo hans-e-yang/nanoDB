@@ -80,16 +80,20 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
     }
 
     // Various read operations
-    /** Reads using the DataType object */
+    /**
+     * Reads using the DataType object at an absolute {@code offset}.
+     *
+     * <p>This is not a cursor read: it must neither depend on nor move
+     * {@link #getPosition()}, so the same page can be read repeatedly at fixed
+     * offsets.</p>
+     */
     public <T> T read(DataType<T> type, int offset) {
         int size = type.byteSize();
-        if (buffer.remaining() < size) {
+        if (offset < 0 || offset + size > buffer.limit()) {
             throw new IllegalArgumentException("Reading " + size + " bytes past the end of page " + id);
         }
 
-        T value = type.fromBytes(buffer, offset);
-        buffer.position(buffer.position() + size);
-        return value;
+        return type.fromBytes(buffer, offset);
     }
 
     /** Reads one bit using the same little-endian bit order as {@link org.nanodb.utils.Bits}. */

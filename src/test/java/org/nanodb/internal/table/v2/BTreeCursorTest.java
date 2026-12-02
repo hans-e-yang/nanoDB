@@ -16,6 +16,7 @@ import org.nanodb.internal.primitives.VarCharType;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
 import org.nanodb.internal.table.v2.node.LeafNode;
+import org.nanodb.internal.table.v2.node.LeafNodeCursor;
 import org.nanodb.internal.table.v2.primaryKey.ExtendedType;
 import org.nanodb.internal.table.v2.primaryKey.Range;
 import org.nanodb.internal.table.v2.primaryKey.Ranges;
@@ -64,9 +65,9 @@ class BTreeCursorTest {
     /** Identifies each returned leaf by its lowest key. */
     private static List<Integer> drain(BTreeCursor cursor) {
         List<Integer> firstKeys = new ArrayList<>();
-        LeafNode leaf;
+        LeafNodeCursor leaf;
         while ((leaf = cursor.next()) != null) {
-            firstKeys.add((Integer) leaf.rowAt(0).get(KEY_ID));
+            firstKeys.add((Integer) leaf.next().get(KEY_ID));
         }
         return firstKeys;
     }
@@ -199,7 +200,7 @@ class BTreeCursorTest {
             BPlusTreeTable table = new BPlusTreeTable(pager, rowType(), tree.root().pageId(), KEY_ID);
 
             Condition condition = new Condition.Comparison(KEY_ID, ComparisonOperation.EQUAL, 20);
-            BTreeCursor cursor = table.cursor(Ranges.fromCondition(condition, KEY_ID));
+            BTreeCursor cursor = table.cursor(condition);
 
             assertEquals(List.of(10), drain(cursor));
         }

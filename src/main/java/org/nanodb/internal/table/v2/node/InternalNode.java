@@ -1,11 +1,7 @@
 package org.nanodb.internal.table.v2.node;
 
-import java.util.Iterator;
-import java.util.NoSuchElementException;
-
 import org.nanodb.internal.pager.v2.api.Page;
 import org.nanodb.internal.primitives.StructType;
-import org.nanodb.internal.table.v2.primaryKey.ExtendedType;
 import org.nanodb.internal.table.v2.primaryKey.Range;
 
 /**
@@ -74,40 +70,4 @@ public final class InternalNode extends BTreeNode {
         return (page.getData().length - HEADER_SIZE) / stride;
     }
 
-    public record Entry(Range range, int pageId) {}
-
-    /**
-     * Iterates the {@code count + 1} children together with the key span each
-     * one covers: {@code child[0] < sep[0] <= child[1] < sep[1] <= ...}.
-     */
-    public class InternalNodeCursor implements Iterator<Entry> {
-        private int index = 0;
-        private ExtendedType<?> starting = ExtendedType.Infinity.NEGATIVE;
-        private final InternalNode node;
-
-        public InternalNodeCursor(InternalNode node) {
-            this.node = node;
-        }
-
-        @Override
-        public boolean hasNext() {
-            return index <= node.count();
-        }
-
-        @Override
-        public Entry next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
-            }
-            int child = node.child(index);
-            ExtendedType<?> end = index == node.count()
-                    ? ExtendedType.Infinity.POSITIVE
-                    : ExtendedType.finite((Comparable) node.keyAt(index), false);
-            Entry entry = new Entry(new Range(starting, end), child);
-            index++;
-            // The next child starts where this one ended, but inclusively.
-            starting = end instanceof ExtendedType.Finite<?> f ? f.withInclusive(true) : end;
-            return entry;
-        }
-    }
 }

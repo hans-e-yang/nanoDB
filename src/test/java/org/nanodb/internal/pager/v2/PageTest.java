@@ -82,4 +82,27 @@ public class PageTest {
         Page page = new Page(1, ByteBuffer.allocate(16), null, false);
         assertTrue(page.mergedPending().isEmpty());
     }
+
+    @Test
+    public void absoluteReadDoesNotMoveTheCursor() {
+        Page page = new Page(1, ByteBuffer.allocate(16), null, false);
+        page.write(new Int32Type(), 7); // bytes [0, 4)
+        page.write(new Int32Type(), 9); // bytes [4, 8)
+        page.seek(16);                  // cursor at the end, remaining() == 0
+
+        // Repeated absolute reads must not depend on, or move, the cursor.
+        for (int i = 0; i < 1000; i++) {
+            assertEquals(7, page.read(new Int32Type(), 0).intValue());
+            assertEquals(9, page.read(new Int32Type(), 4).intValue());
+        }
+        assertEquals(16, page.getPosition());
+    }
+
+    @Test
+    public void absoluteReadRejectsOffsetsPastTheEnd() {
+        Page page = new Page(1, ByteBuffer.allocate(8), null, false);
+
+        assertThrows(IllegalArgumentException.class, () -> page.read(new Int32Type(), 5));
+        assertThrows(IllegalArgumentException.class, () -> page.read(new Int32Type(), -1));
+    }
 }

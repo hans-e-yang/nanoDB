@@ -8,6 +8,9 @@ import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
+import org.nanodb.internal.table.v2.node.InternalNodeCursor;
+import org.nanodb.internal.table.v2.node.LeafNodeCursor;
+import org.nanodb.internal.table.v2.node.InternalNodeCursor.Entry;
 import org.nanodb.internal.table.v2.node.LeafNode;
 import org.nanodb.internal.table.v2.primaryKey.Range;
 import org.nanodb.internal.table.v2.primaryKey.Ranges;
@@ -27,11 +30,10 @@ import org.nanodb.internal.table.v2.primaryKey.Ranges;
  * rows within it. This cursor deliberately does not touch the leaf chain and
  * does not evaluate conditions.</p>
  */
-public final class BTreeCursor {
+public final class BTreeCursor implements Iterator<LeafNodeCursor> {
 
     /** One DFS level: the node's child iterator and the keys that node covers. */
-    private record Pending(Iterator<InternalNode.Entry> children, Range span) {
-    }
+    private record Pending(Iterator<Entry> children, Range span) {}
 
     private final Pager pager;
     private final StructType schema;
@@ -49,7 +51,16 @@ public final class BTreeCursor {
         this.schema = schema;
         this.keyColumn = keyColumn;
         this.required = required;
-        pending.push(new Pending(root.new InternalNodeCursor(root), Range.unbound));
+        pending.push(new Pending(new InternalNodeCursor(root), Range.unbound));
+    }
+
+    /**    
+     * It will return false only if DFS has reached the end. Therefore, calling next() the last time will return null.
+     * 
+     * @see java.util.Iterator#hasNext()
+     */
+    public boolean hasNext() {
+        return !pending.isEmpty();
     }
 
     /**
@@ -60,25 +71,28 @@ public final class BTreeCursor {
      * level is popped; descending into an internal child pushes a new level, so
      * leaves come out left to right.</p>
      */
-    public LeafNode next() {
+    public LeafNodeCursor next() {
         while (!pending.isEmpty()) {
+            // Get the most recent internal node with a children
             Pending level = pending.peek();
             if (!level.children().hasNext()) {
                 pending.pop();
                 continue;
             }
 
-            InternalNode.Entry entry = level.children().next();
+            // Only consider children that intersects our query
+            var entry = level.children().next();
+            // Add bounds of the first and last pageID based on the parent bounds
             Range span = entry.range().intersect(level.span());
-            if (span.isEmpty() || !required.intersects(span)) {
-                continue;
-            }
+            if (span.isEmpty() || !required.intersects(span)) continue;
 
+            // Open the child node and return if leaf node, otherwise traverse further down
             BTreeNode node = BTreeNode.open(pager.readPage(entry.pageId()), schema, keyColumn);
             if (node instanceof LeafNode leaf) {
-                return leaf;
+                return new LeafNodeCursor(leaf);
             }
-            pending.push(new Pending(((InternalNode) node).new InternalNodeCursor((InternalNode) node), span));
+
+            pending.push(new Pending(new InternalNodeCursor((InternalNode) node), span));
         }
         return null;
     }
