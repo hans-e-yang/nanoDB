@@ -3,6 +3,7 @@ package org.nanodb.internal.table.v2;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.StructType;
@@ -41,6 +42,9 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
     private final Ranges required;
     private final Deque<Pending> pending = new ArrayDeque<>();
 
+    /** The leaf {@link #next()} will hand back; filled by {@link #hasNext()}. */
+    private LeafNodeCursor lookahead;
+
     /**
      * Creates a cursor over {@code root}, returning only leaves that can
      * intersect {@code required}.
@@ -54,24 +58,38 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
         pending.push(new Pending(new InternalNodeCursor(root), Range.unbound));
     }
 
-    /**    
-     * It will return false only if DFS has reached the end. Therefore, calling next() the last time will return null.
-     * 
-     * @see java.util.Iterator#hasNext()
+    /**
+     * Advances the DFS to the next matching leaf and caches it, so the answer
+     * is accurate even when the remaining subtrees are all pruned.
      */
+    @Override
     public boolean hasNext() {
-        return !pending.isEmpty();
+        if (lookahead == null) {
+            lookahead = advance();
+        }
+        return lookahead != null;
+    }
+
+    @Override
+    public LeafNodeCursor next() {
+        if (!hasNext()) {
+            throw new NoSuchElementException("No more matching leaves");
+        }
+        LeafNodeCursor result = lookahead;
+        lookahead = null;
+        return result;
     }
 
     /**
-     * Returns the next leaf whose key span can satisfy {@code required}, or
-     * {@code null} once the tree is exhausted.
+     * Runs the DFS until the next matching leaf is found or the tree is
+     * exhausted.
      *
      * <p>The top iterator is advanced until it runs out, at which point that
      * level is popped; descending into an internal child pushes a new level, so
-     * leaves come out left to right.</p>
+     * leaves come out left to right. {@link #next()} reuses this result instead
+     * of traversing again.</p>
      */
-    public LeafNodeCursor next() {
+    private LeafNodeCursor advance() {
         while (!pending.isEmpty()) {
             // Get the most recent internal node with a children
             Pending level = pending.peek();

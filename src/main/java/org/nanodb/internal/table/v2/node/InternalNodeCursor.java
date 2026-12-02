@@ -23,7 +23,7 @@ public class InternalNodeCursor implements Iterator<InternalNodeCursor.Entry> {
 
     @Override
     public boolean hasNext() {
-        return index <= node.count();
+        return index < node.childCount();
     }
 
     @Override

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,6 +24,9 @@ import org.nanodb.internal.table.v2.primaryKey.Ranges;
 import org.nanodb.utils.Pair;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BTreeCursorTest {
 
@@ -65,8 +69,8 @@ class BTreeCursorTest {
     /** Identifies each returned leaf by its lowest key. */
     private static List<Integer> drain(BTreeCursor cursor) {
         List<Integer> firstKeys = new ArrayList<>();
-        LeafNodeCursor leaf;
-        while ((leaf = cursor.next()) != null) {
+        while (cursor.hasNext()) {
+            LeafNodeCursor leaf = cursor.next();
             firstKeys.add((Integer) leaf.next().get(KEY_ID));
         }
         return firstKeys;
@@ -190,6 +194,42 @@ class BTreeCursorTest {
         try (PageIO pager = new PageIO(dir.resolve("empty.ndb").toString(), 4096)) {
             Tree tree = tree(pager);
             assertEquals(List.of(), drain(cursor(pager, tree, new Ranges(List.of()))));
+        }
+    }
+
+    @Test
+    void aChildSpanIsClippedToItsParent(@TempDir Path dir) throws Exception {
+        try (PageIO pager = new PageIO(dir.resolve("clip.ndb").toString(), 4096)) {
+            Tree tree = tree(pager);
+
+            // I1 is entered for 5. L2's raw range is [10, +inf), which contains
+            // 35, but under I1 it must be clipped to [10, 30). Without clipping,
+            // L2 would be a false positive.
+            Ranges ranges = new Ranges(List.of(
+                    range(5, true, 5, true),
+                    range(35, true, 35, true)));
+
+            assertEquals(List.of(1, 30), drain(cursor(pager, tree, ranges)));
+        }
+    }
+
+    @Test
+    void hasNextIsIdempotentAndNextThrowsAtTheEnd(@TempDir Path dir) throws Exception {
+        try (PageIO pager = new PageIO(dir.resolve("contract.ndb").toString(), 4096)) {
+            Tree tree = tree(pager);
+            BTreeCursor cursor = cursor(pager, tree, unbound());
+
+            // Repeated hasNext() must not consume the cached leaf.
+            assertTrue(cursor.hasNext());
+            assertTrue(cursor.hasNext());
+            LeafNodeCursor first = cursor.next();
+            assertEquals(1, first.next().get(KEY_ID));
+
+            while (cursor.hasNext()) {
+                cursor.next();
+            }
+            assertFalse(cursor.hasNext());
+            assertThrows(NoSuchElementException.class, cursor::next);
         }
     }
 

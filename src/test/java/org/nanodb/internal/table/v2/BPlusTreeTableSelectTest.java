@@ -195,6 +195,18 @@ class BPlusTreeTableSelectTest {
     }
 
     @Test
+    void selectOnAFreshlyCreatedTableReturnsNothing(@TempDir Path dir) throws Exception {
+        try (PageIO pager = new PageIO(dir.resolve("empty.ndb").toString(), 4096)) {
+            int rootId = pager.createPage().getId();
+            BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), rootId, KEY_ID);
+
+            // The root has no firstChild yet; it must be treated as childless,
+            // not as pointing at page 0.
+            assertEquals(List.of(), table.selectAll());
+        }
+    }
+
+    @Test
     void nullConditionIsRejected(@TempDir Path dir) throws Exception {
         try (PageIO pager = new PageIO(dir.resolve("null.ndb").toString(), 4096)) {
             BPlusTreeTable table = table(pager);

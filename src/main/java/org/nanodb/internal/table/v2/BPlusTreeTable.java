@@ -70,7 +70,6 @@ public class BPlusTreeTable extends InternalTable {
         var leaves = cursor(condition);
         while (leaves.hasNext() && results.size() < limit) {
             var leaf = leaves.next();
-            if (leaf == null) break;
 
             while (results.size() < limit) {
                 var entry = leaf.next(condition);

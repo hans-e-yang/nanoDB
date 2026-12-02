@@ -51,6 +51,14 @@ public final class InternalNode extends BTreeNode {
         return readInt(entryOffset(i - 1) + keySize);
     }
 
+    /**
+     * Number of child pointers. A freshly initialized node has none: its
+     * {@code firstChild} is still 0, which is not a valid page id.
+     */
+    public int childCount() {
+        return firstChild() == 0 ? 0 : count() + 1;
+    }
+
     /** Reads the raw separator key stored at {@code slot}. */
     @Override
     public Object keyAt(int slot) {
