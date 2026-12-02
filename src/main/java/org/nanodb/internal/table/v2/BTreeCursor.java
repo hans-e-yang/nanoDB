@@ -11,6 +11,7 @@ import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
 import org.nanodb.internal.table.v2.node.InternalNodeCursor;
 import org.nanodb.internal.table.v2.node.LeafNodeCursor;
+import org.nanodb.internal.table.v2.node.BTreeNode.Split;
 import org.nanodb.internal.table.v2.node.InternalNodeCursor.Entry;
 import org.nanodb.internal.table.v2.node.LeafNode;
 import org.nanodb.internal.table.v2.primaryKey.Range;
@@ -34,12 +35,13 @@ import org.nanodb.internal.table.v2.primaryKey.Ranges;
 public final class BTreeCursor implements Iterator<LeafNodeCursor> {
 
     /** One DFS level: the node's child iterator and the keys that node covers. */
-    private record Pending(Iterator<Entry> children, Range span) {}
+    private record Pending(InternalNodeCursor children, Range span) {}
 
     private final Pager pager;
     private final StructType schema;
     private final String keyColumn;
     private final Ranges required;
+    private final int rootId;
     private final Deque<Pending> pending = new ArrayDeque<>();
 
     /** The leaf {@link #next()} will hand back; filled by {@link #hasNext()}. */
@@ -55,8 +57,11 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
         this.schema = schema;
         this.keyColumn = keyColumn;
         this.required = required;
-        pending.push(new Pending(new InternalNodeCursor(root), Range.unbound));
+        this.rootId = root.pageId();
+        pending.push(new Pending(new InternalNodeCursor(root, pager), Range.unbound));
     }
+
+    public int getRootPageId() { return this.rootId; }
 
     /**
      * Advances the DFS to the next matching leaf and caches it, so the answer
@@ -64,20 +69,52 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
      */
     @Override
     public boolean hasNext() {
+        return hasNext(required);
+    }
+
+    public boolean hasNext(Ranges range) {
         if (lookahead == null) {
-            lookahead = advance();
+            lookahead = advance(range);
         }
         return lookahead != null;
     }
 
     @Override
     public LeafNodeCursor next() {
-        if (!hasNext()) {
+        return next(required);
+    }
+
+    public LeafNodeCursor next(Ranges range) {
+        if (!hasNext(range)) {
             throw new NoSuchElementException("No more matching leaves");
         }
         LeafNodeCursor result = lookahead;
         lookahead = null;
         return result;
+    }
+
+
+
+
+    /**
+     * Recursive split over all the internal nodes.
+     * @param s
+     * @return
+     */
+    public BTreeCursor split(Split s) {
+        Split currentSplit = s;
+        while (!pending.isEmpty() && currentSplit != null) {
+            var node = pending.pop();
+            currentSplit = node.children().insert(currentSplit);
+        }
+
+        // If root is splitted, then need to initialize another root
+        var root = new InternalNode(pager.createPage(), schema, keyColumn);
+        root.initialize();
+        root.setFirstChild(rootId);
+        root.writeSeparator(1, currentSplit.key(), currentSplit.rightPageId());
+
+        return new BTreeCursor(pager, schema, keyColumn, root, required);
     }
 
     /**
@@ -89,7 +126,9 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
      * leaves come out left to right. {@link #next()} reuses this result instead
      * of traversing again.</p>
      */
-    private LeafNodeCursor advance() {
+    private LeafNodeCursor advance() { return advance(required); }
+
+    private LeafNodeCursor advance(Ranges ranges) {
         while (!pending.isEmpty()) {
             // Get the most recent internal node with a children
             Pending level = pending.peek();
@@ -102,7 +141,7 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
             var entry = level.children().next();
             // Add bounds of the first and last pageID based on the parent bounds
             Range span = entry.range().intersect(level.span());
-            if (span.isEmpty() || !required.intersects(span)) continue;
+            if (span.isEmpty() || !ranges.intersects(span)) continue;
 
             // Open the child node and return if leaf node, otherwise traverse further down
             BTreeNode node = BTreeNode.open(pager.readPage(entry.pageId()), schema, keyColumn);
@@ -110,8 +149,9 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
                 return new LeafNodeCursor(leaf, pager);
             }
 
-            pending.push(new Pending(new InternalNodeCursor((InternalNode) node), span));
+            pending.push(new Pending(new InternalNodeCursor((InternalNode) node, pager), span));
         }
         return null;
+
     }
 }

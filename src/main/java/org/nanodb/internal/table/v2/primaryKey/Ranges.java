@@ -19,6 +19,12 @@ import org.nanodb.internal.condition.Condition;
  */
 public record Ranges(List<Range> ranges) {
 
+    /** The set containing exactly one key: {@code [value, value]}. */
+    public static Ranges point(Comparable value) {
+        return new Ranges(List.of(
+                new Range(ExtendedType.finite(value, true), ExtendedType.finite(value, true))));
+    }
+
     /**
      * Builds the set of key ranges that can satisfy {@code condition} for the
      * given {@code keyColumn}.
@@ -42,8 +48,7 @@ public record Ranges(List<Range> ranges) {
                 }
                 Comparable value = (Comparable) comparison.value();
                 yield switch (comparison.op()) {
-                    case EQUAL -> new Ranges(List.of(
-                            new Range(ExtendedType.finite(value, true), ExtendedType.finite(value, true))));
+                    case EQUAL -> point(value);
                     case NOT_EQUALS -> new Ranges(List.of(
                             new Range(ExtendedType.Infinity.NEGATIVE, ExtendedType.finite(value, false)),
                             new Range(ExtendedType.finite(value, false), ExtendedType.Infinity.POSITIVE)));

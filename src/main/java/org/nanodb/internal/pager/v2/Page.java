@@ -103,23 +103,19 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return (buffer.get(byteOffset) & mask) != 0;
     }
 
-    public <T> Page write(DataType<T> type, T value) {
+    public <T> Page write(DataType<T> type, T value, int offset) {
         int size = type.byteSize();
         if (buffer.remaining() < size) {
             throw new IllegalArgumentException("Writing " + size + " bytes past the end of page " + id);
         }
 
-        int offset = buffer.position();
-        dirtied(offset, size);
-        type.writeBytes(buffer, offset, value);
-        buffer.position(offset + size);
+        writeBytes(offset, type.toBytes(value));
         return this;
     }
 
-    public Page writeBytes(byte[] data) {
-        int offset = buffer.position();
-        dirtied(offset, data.length);
-        buffer.put(data);
+    public <T> Page write(DataType<T> type, T value) {
+        write(type, value, buffer.position());
+        buffer.position(buffer.position() + type.byteSize());
         return this;
     }
 

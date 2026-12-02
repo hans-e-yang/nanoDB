@@ -21,12 +21,12 @@ public interface Page {
     <T> T read(DataType<T> type, int offset);
 
     <T> Page write(DataType<T> type, T value);
+    <T> Page write(DataType<T> type, T value, int offset);
+
 
     byte[] getData();
 
     ByteBuffer getBuffer();
-
-    Page writeBytes(byte[] data);
 
     Page writeBytes(int offset, byte[] data);
 

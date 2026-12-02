@@ -13,6 +13,7 @@ import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
+import org.nanodb.internal.table.v2.node.LeafNode;
 import org.nanodb.internal.table.v2.node.LeafNodeCursor;
 import org.nanodb.internal.table.v2.primaryKey.Ranges;
 
@@ -20,27 +21,41 @@ public class BPlusTreeTable extends InternalTable {
     private final StructType schema;
     private final Pager pager;
     private final int startingBlockId;
+    private final BPlusTreeHeader header;
     private final String keyColumn;
-    private final InternalNode root;
+    private InternalNode root;
 
-    public BPlusTreeTable(Pager pager, StructType schema, String key) {
-        this(pager, schema, pager.createPage().getId(), key);
-    }
 
-    public BPlusTreeTable(Pager pager, StructType schema, int startingBlockId, String key) {
+    public BPlusTreeTable(Pager pager, StructType schema, int startingBlockId) {
         this.pager = pager;
         this.schema = schema;
         this.startingBlockId = startingBlockId;
-        this.keyColumn = key;
-        // First node guranteed to be root
-        this.root = (InternalNode) BTreeNode.open(this.pager.readPage(startingBlockId), schema, key);
+        this.header = new BPlusTreeHeader(pager.readPage(startingBlockId));
+        var rootId = header.readRootId();
+        this.keyColumn = header.readKeyColumn();
+
+        // Processing the header
+        this.root = (InternalNode) BTreeNode.open(this.pager.readPage(rootId), schema, keyColumn);
     }
 
-    public static BPlusTreeTable create(Pager pager, StructType schema, int startingBlockId, String key) {
-        var rootPage = pager.readPage(startingBlockId);
+    /**
+     * Creates a new B+Tree Table
+     * @param pager
+     * @param schema
+     * @param key
+     * @return
+     */
+    public static BPlusTreeTable create(Pager pager, StructType schema, String key) {
+        var newPage = pager.createPage();
+        var header = new BPlusTreeHeader(newPage);
+
+        var rootPage = pager.createPage();
+        header.writeRootId(rootPage.getId());
+        header.writeKeyColumn(key);
+
         var root = new InternalNode(rootPage, schema, key);
         root.initialize();
-        return new BPlusTreeTable(pager, schema, startingBlockId, key);
+        return new BPlusTreeTable(pager, schema, newPage.getId());
     }
 
 
@@ -57,6 +72,15 @@ public class BPlusTreeTable extends InternalTable {
     public BTreeCursor cursor(Condition condition) {
         return new BTreeCursor(pager, schema, keyColumn, root, Ranges.fromCondition(condition, keyColumn));
     }
+
+    /**
+     * Returns a cursor over the leaves that can satisfy ranges, in
+     * ascending key order, based on the indexes.
+     */
+    public BTreeCursor cursor(Ranges ranges) {
+        return new BTreeCursor(pager, schema, keyColumn, root, ranges);
+    }
+
 
     @Override
     public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
@@ -154,16 +178,84 @@ public class BPlusTreeTable extends InternalTable {
         return updated;
     }
 
+    /**
+     * Inserts {@code values} in key order.
+     *
+     * <p>The batch is sorted first, then each row descends to its leaf by key.
+     * A full leaf splits, and the separator travels up the path; a full
+     * internal node splits in turn, promoting its median. A root split keeps
+     * the root at {@link #startingBlockId} by copying the old root to a new
+     * page and reinitializing the root page above it.</p>
+     *
+     * @throws IllegalArgumentException when a key is already present
+     */
     @Override
     public void insert(List<Map<String, Object>> values) {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'insert'");
+        if (values.isEmpty()) {
+            return;
+        }
+
+        ensureRootHasLeaf();
+
+        List<Map<String, Object>> sorted = new ArrayList<>(values);
+        sorted.sort((a, b) -> BTreeNode.compareKeys(a.get(keyColumn), b.get(keyColumn)));
+
+        int created = 0;
+        var currentRow = sorted.get(created);
+        var currentRange = Ranges.point((Comparable) currentRow.get(this.keyColumn));
+
+        var leaves = cursor(Condition.FALSE);
+        while (leaves.hasNext(currentRange)) {
+            var leaf = leaves.next();
+
+            while (created < sorted.size()) {
+                currentRow = sorted.get(created);
+                currentRange = Ranges.point((Comparable) currentRow.get(this.keyColumn));
+                var split = leaf.insert(currentRow);
+
+                if (split != null) {
+                    var newCursor = leaves.split(split);
+
+                    if (newCursor != null) {
+                        header.writeRootId(newCursor.getRootPageId());
+                        this.root = (InternalNode) BTreeNode.open(
+                                pager.readPage(newCursor.getRootPageId()), schema, keyColumn);
+                        leaves = newCursor;
+                        break;
+                    }
+                }
+
+                created++;
+            }
+        }
+    }
+
+    private void ensureRootHasLeaf() {
+        if (root.childCount() == 0) {
+            LeafNode first = new LeafNode(pager.createPage(), schema, keyColumn);
+            first.initialize();
+            root.setFirstChild(first.pageId());
+        }
     }
 
     @Override
     public void clear() {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'clear'");
+        if (root.childCount() > 0) {
+            for (int i = 0; i < root.childCount(); i++) {
+                freeSubtree(root.child(i));
+            }
+        }
+        root.initialize();
     }
-    
+
+    private void freeSubtree(int pageId) {
+        BTreeNode node = BTreeNode.open(pager.readPage(pageId), schema, keyColumn);
+        if (node instanceof InternalNode internal) {
+            for (int i = 0; i < internal.childCount(); i++) {
+                freeSubtree(internal.child(i));
+            }
+        }
+        pager.deletePage(pageId);
+    }
+
 }
