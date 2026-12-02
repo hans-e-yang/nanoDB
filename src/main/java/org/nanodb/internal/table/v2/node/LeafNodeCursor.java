@@ -7,6 +7,8 @@ import java.util.function.Function;
 
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionEvaluator;
+import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.v2.api.Pager;
 
 /**
  * Iterates the {@code count + 1} children together with the key span each
@@ -15,9 +17,11 @@ import org.nanodb.internal.condition.ConditionEvaluator;
 public class LeafNodeCursor implements Iterator<Map<String, Object>> {
     private int index = 0;
     private final LeafNode node;
+    private final Pager pager;
 
-    public LeafNodeCursor(LeafNode node) {
+    public LeafNodeCursor(LeafNode node, Pager pager) {
         this.node = node;
+        this.pager = pager;
     }
 
     @Override
@@ -93,5 +97,32 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
         // The row after `slot` moved into it; re-read that slot next time.
         index = slot;
         return row;
+    }
+
+    /**
+     * Inserts {@code row} at the cursor's current position, then steps past it.
+     *
+     * <p>No key comparison happens here: the caller is responsible for placing
+     * the cursor where the row belongs. If the leaf is full, a new right leaf
+     * is allocated and the leaf copies its upper half into it; the resulting
+     * separator and page id come back as a {@link BTreeNode.Split}.</p>
+     *
+     * @return the split, or {@code null} when the leaf still had room
+     */
+    public BTreeNode.Split insert(Map<String, Object> row) {
+        LeafNode right = null;
+        if (node.count() >= node.capacity()) {
+            throw new NanoDBException("Child Node cannot be full!");
+        }
+
+        var newCount = node.insert(index, row);
+        index++;
+        if (newCount >= node.capacity()) {
+            right = new LeafNode(pager.createPage(), node.rowType, node.keyColumn);
+            BTreeNode.Split split = node.split(right);
+            return split;
+        }
+
+        return null;
     }
 }

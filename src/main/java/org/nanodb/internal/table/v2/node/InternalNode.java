@@ -2,7 +2,6 @@ package org.nanodb.internal.table.v2.node;
 
 import org.nanodb.internal.pager.v2.api.Page;
 import org.nanodb.internal.primitives.StructType;
-import org.nanodb.internal.table.v2.primaryKey.Range;
 
 /**
  * An internal B+tree node: it holds separator keys, each paired with a child

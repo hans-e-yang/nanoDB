@@ -52,6 +52,54 @@ public final class LeafNode extends BTreeNode {
     }
 
     /**
+     * Inserts {@code row} at {@code slot}, shifting every later row right one
+     * stride. The caller is responsible for splitting {@link #Split()} the tree once count is full.
+     *
+     * @throws IndexOutOfBoundsException when {@code slot} is not in
+     *         {@code [0, count]}
+     * @throws IllegalStateException when a split is needed but {@code right} is
+     *         {@code null}
+     */
+    public int insert(int slot, Map<String, Object> row) {
+        // Count is the current element here. If slot == count, it is an append.
+        int count = count();
+        if (count >= capacity()) {
+            throw new IllegalStateException("Leaf already at capacity; Split the node first");
+        }
+        if (slot < 0 || slot > count) {
+            throw new IndexOutOfBoundsException("Cannot insert at slot " + slot + " (count " + count + ")");
+        }
+
+        // Move tail elements and write in slot index
+        int tail = count - slot;
+        if (tail > 0) {
+            page.moveBytes(entryOffset(slot), entryOffset(slot + 1), tail * rowSize);
+        }
+        writeRow(slot, row);
+
+        // Adjust count data in header
+        int newCount = count + 1;
+        setCount(newCount);
+        return newCount;
+    }
+
+    public Split split(LeafNode sibling) {
+        // Split at the median, keeping the floor half here. The separator is
+        // the first key of the right half, matching child[i] < sep <= child[i+1].
+        int count = count();
+        sibling.initialize();
+        int leftCount = count / 2;
+        int rightCount = count - leftCount;
+        for (int i = 0; i < rightCount; i++) { sibling.writeRow(i, rowAt(leftCount + i)); }
+
+        // Simply change the count to truncate the list
+        sibling.setCount(rightCount);
+        setCount(leftCount);
+
+        return new Split(sibling.keyAt(0), sibling.pageId());
+    }
+
+    /**
      * Removes the row at {@code slot} by shifting every later row left one
      * stride, then decrementing the count.
      *

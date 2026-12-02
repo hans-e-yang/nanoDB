@@ -43,6 +43,12 @@ public abstract class BTreeNode {
     public static final int FIRST_CHILD_OFFSET = 8;
     public static final int HEADER_SIZE = 16;
 
+    /**
+     * Result of a split: the separator key that divides the two halves and the
+     * page id of the new right sibling.
+     */
+    public record Split(Object key, int rightPageId) {}
+
     private static final Int32Type INT32 = new Int32Type();
 
     protected final Page page;
@@ -118,9 +124,16 @@ public abstract class BTreeNode {
     /** Number of entries that fit in this node according to its kind. */
     public abstract int capacity();
 
-    /** The largest {@code count} before a split is forced (one spare slot). */
-    public final int maxCount() {
-        return capacity() - 1;
+    /**
+     * Compares two keys from this tree's key domain.
+     *
+     * <p>The key type is erased at this layer, so the comparison goes through
+     * {@link Comparable}. Insert uses this to sort a batch before placing it;
+     * both keys always come from the same key column.</p>
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static int compareKeys(Object left, Object right) {
+        return ((Comparable) left).compareTo(right);
     }
 
     // ── Byte helpers (absolute, undo-tracked) ───────────────────────────────
