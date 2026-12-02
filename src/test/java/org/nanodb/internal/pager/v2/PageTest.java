@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -104,5 +105,47 @@ public class PageTest {
 
         assertThrows(IllegalArgumentException.class, () -> page.read(new Int32Type(), 5));
         assertThrows(IllegalArgumentException.class, () -> page.read(new Int32Type(), -1));
+    }
+
+    @Test
+    public void moveBytesShiftsLeftAndIsUndoable() {
+        Page page = new Page(1, ByteBuffer.allocate(16), null, false);
+        page.writeBytes(0, new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        page.commit();
+
+        // Copy [4, 8) onto [0, 4): a left shift over overlapping bytes.
+        page.moveBytes(4, 0, 4);
+        assertArrayEquals(new byte[]{5, 6, 7, 8, 5, 6, 7, 8},
+                Arrays.copyOf(page.getData(), 8));
+
+        // Only the destination range is dirty, and revert restores it.
+        List<int[]> ranges = page.mergedPending();
+        assertEquals(1, ranges.size());
+        assertArrayEquals(new int[]{0, 4}, ranges.get(0));
+
+        page.revert();
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6, 7, 8},
+                Arrays.copyOf(page.getData(), 8));
+    }
+
+    @Test
+    public void moveBytesHandlesRightOverlappingMove() {
+        Page page = new Page(1, ByteBuffer.allocate(16), null, false);
+        page.writeBytes(0, new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+
+        // memmove semantics: [0, 6) -> [2, 8) must not overwrite the source.
+        page.moveBytes(0, 2, 6);
+        assertArrayEquals(new byte[]{1, 2, 1, 2, 3, 4, 5, 6},
+                Arrays.copyOf(page.getData(), 8));
+    }
+
+    @Test
+    public void moveBytesRejectsRangesPastTheEnd() {
+        Page page = new Page(1, ByteBuffer.allocate(8), null, false);
+
+        assertThrows(IllegalArgumentException.class, () -> page.moveBytes(4, 0, 8));
+        assertThrows(IllegalArgumentException.class, () -> page.moveBytes(0, 4, 8));
+        assertThrows(IllegalArgumentException.class, () -> page.moveBytes(-1, 0, 2));
+        assertThrows(IllegalArgumentException.class, () -> page.moveBytes(0, 0, -1));
     }
 }

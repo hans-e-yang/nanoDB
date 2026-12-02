@@ -29,4 +29,11 @@ public interface Page {
     Page writeBytes(byte[] data);
 
     Page writeBytes(int offset, byte[] data);
+
+    /**
+     * Copies {@code length} bytes from {@code srcOffset} to {@code destOffset}
+     * within the page, like {@link System#arraycopy}. The move is overlap-safe,
+     * so shifting an array left or right in place works.
+     */
+    Page moveBytes(int srcOffset, int destOffset, int length);
 }

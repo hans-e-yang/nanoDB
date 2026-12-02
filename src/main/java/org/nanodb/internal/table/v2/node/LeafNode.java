@@ -58,6 +58,34 @@ public final class LeafNode extends BTreeNode {
         page.writeBytes(entryOffset(slot), rowType.toBytes(row));
     }
 
+    /**
+     * Removes the row at {@code slot} by shifting every later row left one
+     * stride, then decrementing the count.
+     *
+     * <p>The bytes of the old last slot are left behind; they sit past
+     * {@link #count()} and are therefore invisible to readers.</p>
+     *
+     * <p><b>WIP — empty leaves are not reclaimed.</b> Removing the last row of
+     * a leaf leaves it in the tree. Nothing merges, rebalances, or unlinks it
+     * yet, so it stays in the sibling chain and its separator still routes
+     * scans to it; it simply yields no rows. Reclaiming empty leaves is a
+     * later change.</p>
+     *
+     * @throws IndexOutOfBoundsException when {@code slot} is not a live row
+     */
+    public void removeRow(int slot) {
+        int count = count();
+        if (slot < 0 || slot >= count) {
+            throw new IndexOutOfBoundsException("No row at slot " + slot + " (count " + count + ")");
+        }
+
+        int tail = count - slot - 1;
+        if (tail > 0) {
+            page.moveBytes(entryOffset(slot + 1), entryOffset(slot), tail * rowSize);
+        }
+        setCount(count - 1);
+    }
+
     @Override
     public int capacity() {
         return (page.getData().length - HEADER_SIZE) / rowSize;

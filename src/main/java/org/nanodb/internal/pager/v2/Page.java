@@ -129,6 +129,39 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return this;
     }
 
+    /**
+     * Copies {@code length} bytes from {@code srcOffset} to {@code destOffset},
+     * like {@link System#arraycopy}. Overlapping ranges are handled correctly,
+     * so this is safe for shifting a packed array left or right in place.
+     *
+     * <p>Only the destination range is mutated, so the undo image and the WAL
+     * diff cover exactly {@code [destOffset, destOffset + length)}.</p>
+     *
+     * @throws IllegalArgumentException when either range falls outside the page
+     */
+    @Override
+    public Page moveBytes(int srcOffset, int destOffset, int length) {
+        if (length < 0) {
+            throw new IllegalArgumentException("Negative move length: " + length);
+        }
+        if (length == 0) {
+            return this;
+        }
+        if (srcOffset < 0 || srcOffset + length > buffer.limit()) {
+            throw new IllegalArgumentException(
+                    "Moving " + length + " bytes from offset " + srcOffset + " past the end of page " + id);
+        }
+        if (destOffset < 0 || destOffset + length > buffer.limit()) {
+            throw new IllegalArgumentException(
+                    "Moving " + length + " bytes to offset " + destOffset + " past the end of page " + id);
+        }
+
+        dirtied(destOffset, length);
+        System.arraycopy(buffer.array(), buffer.arrayOffset() + srcOffset,
+                buffer.array(), buffer.arrayOffset() + destOffset, length);
+        return this;
+    }
+
     public Page writeByte(int offset, byte value) {
         dirtied(offset, 1);
         buffer.put(offset, value);

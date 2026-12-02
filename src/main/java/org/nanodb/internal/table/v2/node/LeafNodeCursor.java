@@ -68,4 +68,30 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
         node.writeRow(slot, updated);
         return updated;
     }
+
+    /**
+     * Advances to the next row matching {@code condition}, removes it, and
+     * returns the removed row.
+     *
+     * <p>The condition is evaluated against the stored row before removal.
+     * Later rows shift down one slot, so the cursor steps back one position to
+     * re-read the slot the following row moved into.</p>
+     *
+     * <p><b>WIP:</b> emptying a leaf leaves it in the tree; see
+     * {@link LeafNode#removeRow(int)}.</p>
+     *
+     * @return the removed row, or {@code null} once no matching row remains
+     */
+    public Map<String, Object> nextDelete(Condition condition) {
+        Map<String, Object> row = next(condition);
+        if (row == null) {
+            return null;
+        }
+
+        int slot = index - 1;
+        node.removeRow(slot);
+        // The row after `slot` moved into it; re-read that slot next time.
+        index = slot;
+        return row;
+    }
 }

@@ -13,6 +13,7 @@ import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
+import org.nanodb.internal.table.v2.node.LeafNodeCursor;
 import org.nanodb.internal.table.v2.primaryKey.Ranges;
 
 public class BPlusTreeTable extends InternalTable {
@@ -82,10 +83,43 @@ public class BPlusTreeTable extends InternalTable {
         return results;
     }
 
+    /**
+     * Deletes rows matching {@code condition}, up to {@code limit}.
+     *
+     * <p>Rows are removed in place: each later row in the leaf shifts down one
+     * slot. The leaf cursor owns the shift and the count update; this method
+     * only drives the traversal and the limit.</p>
+     *
+     * <p><b>WIP — empty leaves are not reclaimed.</b> Deleting every row in a
+     * leaf leaves the leaf in the tree. There is no merge, rebalance, or
+     * unlink yet, so it stays in the sibling chain and its separator still
+     * routes scans to it; it just yields no rows. Reclaiming empty leaves is
+     * future work.</p>
+     *
+     * @see LeafNodeCursor#nextDelete(Condition)
+     */
     @Override
     public int delete(Condition condition, int limit) throws MissingWhereConditionException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'delete'");
+        if (condition == null) {
+            throw new MissingWhereConditionException("Where condition cannot be null");
+        }
+        if (limit <= 0) {
+            return 0;
+        }
+
+        int deleted = 0;
+        var leaves = cursor(condition);
+        while (leaves.hasNext() && deleted < limit) {
+            var leaf = leaves.next();
+
+            while (deleted < limit) {
+                var row = leaf.nextDelete(condition);
+                if (row == null) break;
+
+                deleted++;
+            }
+        }
+        return deleted;
     }
 
     /** 
