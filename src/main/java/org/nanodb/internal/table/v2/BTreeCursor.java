@@ -97,24 +97,35 @@ public final class BTreeCursor implements Iterator<LeafNodeCursor> {
 
 
     /**
-     * Recursive split over all the internal nodes.
-     * @param s
-     * @return
+     * Propagates a child split up the pending path.
+     *
+     * <p>The split is inserted into each ancestor in turn. If an ancestor has
+     * room it absorbs the split and {@code null} is returned, meaning the root
+     * is unchanged. If the split reaches the root, a new root is created above
+     * the old one and the root is retunrned.</p>
+     *
+     * <p>Either way the pending path is consumed, so the caller must reseek and recreate a new cursor
+     * rather than reuse this cursor.</p>
      */
-    public BTreeCursor split(Split s) {
+    public InternalNode split(Split s) {
         Split currentSplit = s;
         while (!pending.isEmpty() && currentSplit != null) {
             var node = pending.pop();
             currentSplit = node.children().insert(currentSplit);
         }
 
-        // If root is splitted, then need to initialize another root
-        var root = new InternalNode(pager.createPage(), schema, keyColumn);
-        root.initialize();
-        root.setFirstChild(rootId);
-        root.writeSeparator(1, currentSplit.key(), currentSplit.rightPageId());
+        if (currentSplit == null) {
+            return null;
+        }
 
-        return new BTreeCursor(pager, schema, keyColumn, root, required);
+        // The root split: the old root becomes the new root's first child, and
+        // the promoted separator + new right sibling become its one entry.
+        var newRoot = new InternalNode(pager.createPage(), schema, keyColumn);
+        newRoot.initialize();
+        newRoot.setFirstChild(rootId);
+        newRoot.insert(0, currentSplit.key(), currentSplit.rightPageId());
+
+        return newRoot;
     }
 
     /**

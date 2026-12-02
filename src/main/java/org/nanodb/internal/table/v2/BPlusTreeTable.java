@@ -200,32 +200,37 @@ public class BPlusTreeTable extends InternalTable {
         List<Map<String, Object>> sorted = new ArrayList<>(values);
         sorted.sort((a, b) -> BTreeNode.compareKeys(a.get(keyColumn), b.get(keyColumn)));
 
-        int created = 0;
-        var currentRow = sorted.get(created);
-        var currentRange = Ranges.point((Comparable) currentRow.get(this.keyColumn));
+        BTreeCursor leaves = cursor(Condition.TRUE);
+        LeafNodeCursor leaf = null;
 
-        var leaves = cursor(Condition.FALSE);
-        while (leaves.hasNext(currentRange)) {
-            var leaf = leaves.next();
+        for (Map<String, Object> row : sorted) {
+            var key = (Comparable) row.get(keyColumn);
+            var point = Ranges.point(key);
 
-            while (created < sorted.size()) {
-                currentRow = sorted.get(created);
-                currentRange = Ranges.point((Comparable) currentRow.get(this.keyColumn));
-                var split = leaf.insert(currentRow);
+            if (leaf == null) {
+                leaf = leaves.next(point);
+            }
 
-                if (split != null) {
-                    var newCursor = leaves.split(split);
+            // Stay in this leaf while the key belongs to it. When the key is
+            // past every row, the cursor decides whether a later leaf covers
+            // this point; if none does, this leaf is the append target.
+            while (!leaf.seek(key) && leaves.hasNext(point)) {
+                leaf = leaves.next(point);
+            }
 
-                    if (newCursor != null) {
-                        header.writeRootId(newCursor.getRootPageId());
-                        this.root = (InternalNode) BTreeNode.open(
-                                pager.readPage(newCursor.getRootPageId()), schema, keyColumn);
-                        leaves = newCursor;
-                        break;
-                    }
+            var split = leaf.insert(row);
+
+            if (split != null) {
+                var newRoot = leaves.split(split);
+
+                if (newRoot != null) {
+                    header.writeRootId(newRoot.pageId());
+                    this.root = newRoot;
                 }
 
-                created++;
+                // The split consumed the cursor's path; re-seek for the next row.
+                leaves = cursor(Condition.TRUE);
+                leaf = null;
             }
         }
     }

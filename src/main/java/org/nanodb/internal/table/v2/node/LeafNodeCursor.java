@@ -100,6 +100,22 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
     }
 
     /**
+     * Moves the cursor to the first row whose key is greater than or equal to
+     * {@code key}, or to the end when every row is smaller.
+     *
+     * <p>An insert then lands before any equal keys. The seek only moves
+     * forward from the current {@code index}, so start from a fresh cursor (or
+     * reset it) when re-seeking.</p>
+     */
+    public boolean seek(Comparable key) {
+        while (index < node.count()
+                && BTreeNode.compareKeys(node.keyAt(index), key) < 0) {
+            index++;
+        }
+        return index < node.count();
+    }
+
+    /**
      * Inserts {@code row} at the cursor's current position, then steps past it.
      *
      * <p>No key comparison happens here: the caller is responsible for placing
