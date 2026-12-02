@@ -2,6 +2,8 @@ package org.nanodb.internal.table.v2.node;
 
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionEvaluator;
@@ -37,5 +39,33 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
             }
         }
         return null;
+    }
+
+    /**
+     * Advances to the next row matching {@code condition}, rewrites it with
+     * {@code updateFunction}, and returns the updated row.
+     *
+     * <p>The condition is evaluated against the row before the update. The key
+     * is part of the stored row, so an update may not move it; changing a key
+     * would need a delete and reinsert.</p>
+     *
+     * @return the updated row, or {@code null} once no matching row remains
+     * @throws IllegalArgumentException when the update changes the key
+     */
+    public Map<String, Object> nextUpdate(Condition condition,
+            Function<Map<String, Object>, Map<String, Object>> updateFunction) {
+        Map<String, Object> row = next(condition);
+        if (row == null) {
+            return null;
+        }
+
+        int slot = index - 1;
+        Map<String, Object> updated = updateFunction.apply(row);
+        if (!Objects.equals(node.keyAt(slot), updated.get(node.keyColumn))) {
+            throw new IllegalArgumentException("Update cannot change the key; remove and reinsert instead");
+        }
+
+        node.writeRow(slot, updated);
+        return updated;
     }
 }

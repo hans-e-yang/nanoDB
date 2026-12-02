@@ -88,11 +88,36 @@ public class BPlusTreeTable extends InternalTable {
         throw new UnsupportedOperationException("Unimplemented method 'delete'");
     }
 
+    /** 
+     * Updates rows inside the B+Tree using index traversal if key is defined within the condition. 
+     * Currently, it will write the entire row back instead of byte diffs. Implementation may be fixed in {@link LeafNode#writeRow(int, Map)}
+     * 
+     * @see org.nanodb.internal.table.v2.node.LeafNode#writeRow(int, Map)
+     * @see org.nanodb.utils.Table#update(org.nanodb.internal.condition.Condition, java.util.function.Function, int)
+     */
     @Override
     public int update(Condition condition, Function<Map<String, Object>, Map<String, Object>> updateFunction, int limit)
             throws MissingWhereConditionException {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'update'");
+        if (condition == null) {
+            throw new MissingWhereConditionException("Where condition cannot be null");
+        }
+        if (limit <= 0) {
+            return 0;
+        }
+
+        int updated = 0;
+        var leaves = cursor(condition);
+        while (leaves.hasNext() && updated < limit) {
+            var leaf = leaves.next();
+
+            while (updated < limit) {
+                var row = leaf.nextUpdate(condition, updateFunction);
+                if (row == null) break;
+
+                updated++;
+            }
+        }
+        return updated;
     }
 
     @Override
