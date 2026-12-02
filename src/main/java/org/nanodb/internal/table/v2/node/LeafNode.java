@@ -38,12 +38,12 @@ public final class LeafNode extends BTreeNode {
 
     @Override
     public Object keyAt(int slot) {
-        return keyType.fromBytes(page.getData(), entryOffset(slot) + keyOffset);
+        return page.read(keyType, entryOffset(slot) + keyOffset);
     }
 
     /** Reads the whole row at a slot. */
     public Map<String, Object> rowAt(int slot) {
-        return rowType.fromBytes(page.getData(), entryOffset(slot));
+        return page.read(rowType, entryOffset(slot));
     }
 
     /** Overwrites a whole row at a slot. */
