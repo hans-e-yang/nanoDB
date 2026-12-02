@@ -92,7 +92,7 @@ public class BPlusTreeTable extends InternalTable {
      *
      * <p><b>WIP — empty leaves are not reclaimed.</b> Deleting every row in a
      * leaf leaves the leaf in the tree. There is no merge, rebalance, or
-     * unlink yet, so it stays in the sibling chain and its separator still
+     * unlink yet, so it stays in the tree and its separator still
      * routes scans to it; it just yields no rows. Reclaiming empty leaves is
      * future work.</p>
      *

@@ -21,7 +21,7 @@ import org.nanodb.internal.primitives.StructType;
  * offset  0   u8    kind        1 = leaf, 2 = internal
  * offset  1   u8    reserved    (always 0)
  * offset  2   u16   count       number of entries
- * offset  4   u32   nextLeaf    leaf only: page id of next leaf (0 = none)
+ * offset  4   u32   reserved    (always 0; formerly the leaf sibling link)
  * offset  8   u32   firstChild  internal only: page id of child[0]
  * offset 12   u32   reserved    (always 0)
  * </pre>
@@ -38,7 +38,8 @@ public abstract class BTreeNode {
     public static final int KIND_OFFSET = 0;
     public static final int RESERVED_OFFSET = 1;
     public static final int COUNT_OFFSET = 2;
-    public static final int NEXT_LEAF_OFFSET = 4;
+    /** Reserved: formerly the leaf sibling pointer. Always 0. */
+    public static final int RESERVED_4_OFFSET = 4;
     public static final int FIRST_CHILD_OFFSET = 8;
     public static final int HEADER_SIZE = 16;
 
@@ -105,7 +106,7 @@ public abstract class BTreeNode {
         page.writeBytes(KIND_OFFSET, new byte[]{kind});
         page.writeBytes(RESERVED_OFFSET, new byte[]{0});
         writeInt(COUNT_OFFSET, 0);
-        writeInt(NEXT_LEAF_OFFSET, 0);
+        writeInt(RESERVED_4_OFFSET, 0);
         writeInt(FIRST_CHILD_OFFSET, 0);
     }
 

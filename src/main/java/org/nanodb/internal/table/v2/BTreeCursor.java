@@ -28,7 +28,7 @@ import org.nanodb.internal.table.v2.primaryKey.Ranges;
  *
  * <p>A returned leaf is a candidate: its span intersects the requirement, but
  * it may still contain no matching row, so the caller is expected to filter
- * rows within it. This cursor deliberately does not touch the leaf chain and
+ * rows within it. This cursor deliberately does not rely on sibling links and
  * does not evaluate conditions.</p>
  */
 public final class BTreeCursor implements Iterator<LeafNodeCursor> {

@@ -13,7 +13,8 @@ import org.nanodb.internal.primitives.StructType;
  * </pre>
  *
  * <p>The key is not stored separately — it is read from a fixed offset inside
- * the row. The {@code nextLeaf} pointer chains leaves for range scans.</p>
+ * the row. Leaves have no sibling links; scans find the next leaf through the
+ * parent's child pointers.</p>
  */
 public final class LeafNode extends BTreeNode {
     public LeafNode(Page page, StructType rowType, String keyColumn) {
@@ -28,14 +29,6 @@ public final class LeafNode extends BTreeNode {
     /** Writes the header for a brand-new empty leaf. */
     public void initialize() {
         initializeHeader(KIND_LEAF);
-    }
-
-    public int nextLeaf() {
-        return readInt(NEXT_LEAF_OFFSET);
-    }
-
-    public void setNextLeaf(int pageId) {
-        writeInt(NEXT_LEAF_OFFSET, pageId);
     }
 
     /** Byte offset of a leaf entry (a whole row). */
@@ -67,8 +60,8 @@ public final class LeafNode extends BTreeNode {
      *
      * <p><b>WIP — empty leaves are not reclaimed.</b> Removing the last row of
      * a leaf leaves it in the tree. Nothing merges, rebalances, or unlinks it
-     * yet, so it stays in the sibling chain and its separator still routes
-     * scans to it; it simply yields no rows. Reclaiming empty leaves is a
+     * yet, so it stays in the tree and its separator still routes scans to
+     * it; it simply yields no rows. Reclaiming empty leaves is a
      * later change.</p>
      *
      * @throws IndexOutOfBoundsException when {@code slot} is not a live row
