@@ -72,6 +72,70 @@ public final class InternalNode extends BTreeNode {
         writeInt(base + keySize, child);
     }
 
+    /**
+     * Inserts a separator at {@code slot}, shifting every later separator (and
+     * its right-child pointer) right one stride.
+     *
+     * <p>The new separator's left child is the child that already sits at
+     * {@code slot}; its right child is {@code rightChild}. The caller is
+     * responsible for splitting {@link #split(InternalNode)} the node once
+     * count is full.</p>
+     *
+     * @throws IndexOutOfBoundsException when {@code slot} is not in
+     *         {@code [0, count]}
+     * @throws IllegalStateException when the node is already at capacity
+     */
+    public int insert(int slot, Object key, int rightChild) {
+        int count = count();
+        if (count >= capacity()) {
+            throw new IllegalStateException("Internal node already at capacity; split the node first");
+        }
+        if (slot < 0 || slot > count) {
+            throw new IndexOutOfBoundsException("Cannot insert at slot " + slot + " (count " + count + ")");
+        }
+
+        // Move tail entries and write the new separator in slot index
+        int tail = count - slot;
+        if (tail > 0) {
+            page.moveBytes(entryOffset(slot), entryOffset(slot + 1), tail * stride);
+        }
+        writeSeparator(slot, key, rightChild);
+
+        int newCount = count + 1;
+        setCount(newCount);
+        return newCount;
+    }
+
+    /**
+     * Splits this node at its median separator, keeping the floor half here and
+     * copying the upper half into {@code sibling}.
+     *
+     * <p>Unlike a leaf split, the median separator is <em>promoted</em>: it is
+     * returned for the parent to insert, and neither half keeps it. The sibling
+     * takes {@code child(mid + 1)} as its first child and the separators after
+     * the median together with their right children.</p>
+     *
+     * @return the promoted separator and the new right sibling
+     */
+    public Split split(InternalNode sibling) {
+        int count = count();
+        int mid = count / 2;
+        Object promoted = keyAt(mid);
+
+        sibling.initialize();
+        sibling.setFirstChild(child(mid + 1));
+
+        int rightCount = count - mid - 1;
+        for (int i = 0; i < rightCount; i++) {
+            sibling.writeSeparator(i, keyAt(mid + 1 + i), child(mid + 2 + i));
+        }
+
+        sibling.setCount(rightCount);
+        setCount(mid);
+
+        return new Split(promoted, sibling.pageId());
+    }
+
     @Override
     public int capacity() {
         return (page.getData().length - HEADER_SIZE) / stride;
