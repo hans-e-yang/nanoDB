@@ -1,6 +1,8 @@
 package org.nanodb.internal.pager.v2;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -88,6 +90,57 @@ public class TransactionTest {
 
         try (PageIO reopened = new PageIO(file.toString(), 4096)) {
             assertEquals(20, read(reopened, id));
+        }
+    }
+
+    /**
+     * A page becomes non-virtual at its first commit and must stay that way.
+     *
+     * <p>Commit is the WAL boundary: it appends the page's record and clears
+     * the undo baseline. The first record of a new page is flagged virtual so
+     * recovery starts from zeros; every later record must be incremental, and
+     * that only holds if the page stopped being virtual at the first commit.
+     * If it stayed virtual, recovery would start from a zero page and lose
+     * every byte the later WAL diff does not cover. The two writes use
+     * different offsets so that a zero-based recovery is observably wrong.</p>
+     *
+     * <p>The sync here is only setup: it puts the first commit on disk and
+     * truncates the WAL. The test then copies the data file and WAL before
+     * {@link PageIO#close()} (which would sync) to simulate a crash.</p>
+     */
+    @Test
+    public void recoveryKeepsCommittedBytesWhenLaterCommitReusesCachedPage(@TempDir Path dir) throws Exception {
+        Path db = dir.resolve("stale-virtual.ndb");
+        Path wal = dir.resolve("stale-virtual.ndb.wal");
+        Path crashedDb = dir.resolve("crashed.ndb");
+        Path crashedWal = dir.resolve("crashed.ndb.wal");
+        int id;
+
+        try (PageIO pager = new PageIO(db.toString(), 4096)) {
+            id = pager.createPage().getId();
+
+            Pager first = pager.begin();
+            var page = first.readPage(id);
+            page.seek(0).write(INT32, 11);
+            page.seek(4).write(INT32, 22);
+            first.commit(); // page becomes non-virtual here
+            pager.sync();   // setup: persist it and clear the WAL
+
+            Pager second = pager.begin();
+            second.readPage(id).seek(4).write(INT32, 33);
+            second.commit(); // WAL only; no sync
+
+            // Simulate a crash before close() flushes the page and drops the WAL.
+            Files.copy(db, crashedDb, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(wal, crashedWal, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        try (PageIO reopened = new PageIO(crashedDb.toString(), 4096)) {
+            var recovered = reopened.readPage(id);
+            assertEquals(11, recovered.seek(0).read(INT32),
+                    "recovery must preserve bytes from the earlier commit");
+            assertEquals(33, recovered.seek(4).read(INT32),
+                    "recovery must apply the WAL diff from the later commit");
         }
     }
 

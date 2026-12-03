@@ -21,7 +21,7 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
     private final ByteBuffer buffer;
     private final PageIO writer;
-    private final boolean isVirtual;
+    private boolean isVirtual;
 
     /** Before-images of written ranges; also the source of the WAL diff ranges. */
     private final List<Undo> undo = new ArrayList<>();
@@ -202,8 +202,18 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return ranges;
     }
 
-    /** Forgets the undo images after their bytes are durable in the WAL. */
+    /**
+     * Marks the page non-virtual and forgets the undo images after their bytes
+     * are recorded in the WAL.
+     *
+     * <p>Commit is the WAL boundary. The first record of a new page is flagged
+     * virtual so recovery starts from zeros; every later record must be
+     * incremental, so the page must stop being virtual here. Callers must
+     * append the WAL record before calling this method, because the record
+     * captures the page's virtual flag.</p>
+     */
     public void commit() {
+        isVirtual = false;
         undo.clear();
     }
 
