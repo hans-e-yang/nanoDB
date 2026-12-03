@@ -22,5 +22,10 @@ public class DataTypeTest {
         boolean deserialized = type.fromBytes(serialized, 0);
         assertEquals(original, deserialized);
         assertEquals(type.byteSize(), serialized.length);
+
+        // Test accept (visitor pattern)
+        TestDataTypeVisitor visitor = new TestDataTypeVisitor();
+        String result = type.accept(visitor);
+        assertEquals("visited", result);
     }
 }

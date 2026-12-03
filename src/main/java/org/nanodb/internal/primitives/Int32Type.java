@@ -2,9 +2,7 @@ package org.nanodb.internal.primitives;
 
 import java.nio.ByteBuffer;
 
-public final class Int32Type implements DataType<Integer> {
-    public static final Int32Type instance = new Int32Type();
-
+public class Int32Type implements DataType<Integer> {
     @Override
     public Integer fromBytes(ByteBuffer bytes, int offset) {
         return bytes.getInt(offset);
@@ -19,4 +17,7 @@ public final class Int32Type implements DataType<Integer> {
     public int byteSize() {
         return Integer.BYTES;
     }
+
+    @Override
+    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }

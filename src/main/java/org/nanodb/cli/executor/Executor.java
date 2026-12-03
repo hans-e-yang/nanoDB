@@ -5,6 +5,7 @@ import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.db.*;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.cli.parser.ValueParser;
+import org.nanodb.internal.condition.BooleanCondition;
 import org.nanodb.internal.condition.Condition;
 
 import java.io.IOException;
@@ -77,7 +78,7 @@ public class Executor {
                         return ExecuteResult.DATA_TYPE_MISMATCH;
                     }
                 } else {
-                    parsedSelectCondition = Condition.TRUE;
+                    parsedSelectCondition = BooleanCondition.TRUE;
                 }
                 List<Map<String, Object>> results;
                 try {
@@ -104,7 +105,7 @@ public class Executor {
                     if (statement.whereCondition != null) {
                         parsedUpdateCondition = ValueParser.parseConditionValues(parsedUpdateCondition, updateSchema);
                     } else {
-                        parsedUpdateCondition = Condition.TRUE;
+                        parsedUpdateCondition = BooleanCondition.TRUE;
                     }
                 } catch (ParseException e) {
                     return ExecuteResult.DATA_TYPE_MISMATCH;
@@ -141,7 +142,7 @@ public class Executor {
                         return ExecuteResult.DATA_TYPE_MISMATCH;
                     }
                 } else {
-                    parsedDeleteCondition = Condition.TRUE;
+                    parsedDeleteCondition = BooleanCondition.TRUE;
                 }
                 int deleteCount;
                 try {

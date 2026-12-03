@@ -57,49 +57,62 @@ public class DataTypeSerializer implements Serializer<byte[], DataType<?>> {
     private static final VarCharType columnNameType = new VarCharType(64);
 
 
-    private static Writer writeType(DataTypeEnum type) {
-        Writer w = new Writer();
-        w.write(charType, type.getId());
-        return w;
-    }
+    private static class Deserializer implements DataTypeVisitor<byte[]> {
 
-    private static byte[] serializeType(DataType<?> type) {
-        return switch (type) {
-            case ArrayType<?> d -> {
-                Writer w = writeType(DataTypeEnum.ArrayType);
-                // Insert size of the array
-                w.write(int32Type, d.getLength());
-                // Insert type of the elements
-                w.write(serializeType(d.getElementType()));
-                yield w.array();
+        private static Writer writeType(DataTypeEnum type) {
+            Writer w = new Writer();
+            w.write(charType, type.getId());
+            return w;
+        }
+
+        public <T> byte[] visit(ArrayType<T> d) {
+            Writer w = writeType(DataTypeEnum.ArrayType);
+
+            // Insert size of the array
+            w.write(int32Type, d.getLength());
+            // Insert type of the elements
+            w.write(d.getElementType().accept(this));
+
+            return w.array();
+        }
+
+        public byte[] visit(Int32Type d) {
+            return writeType(DataTypeEnum.Int32Type).array();
+        }
+
+        public byte[] visit(BooleanType d) {
+            return writeType(DataTypeEnum.BooleanType).array();
+        }
+
+        public byte[] visit(DateType d) {
+            return writeType(DataTypeEnum.DateType).array();
+        }
+
+        public byte[] visit(VarCharType d) {
+            Writer w = writeType(DataTypeEnum.VarCharType);
+            // Insert max string length
+            w.write(int32Type, d.getLength());
+            return w.array();
+        }
+
+        public byte[] visit(BytesType d) {
+            Writer w = writeType(DataTypeEnum.BytesType);
+            // Insert max string length
+            w.write(int32Type, d.getLength());
+            return w.array();
+        }
+
+        public byte[] visit(StructType d) {
+            Writer w = writeType(DataTypeEnum.StructType);
+            // Insert column data count
+            w.write(int32Type, d.getFields().size());
+            // Insert all the field and records in order
+            for (Pair<String, DataType<?>> field : d.getFields()) {
+                w.write(columnNameType, field.getKey());
+                w.write(field.getValue().accept(this));
             }
-            case Int32Type d -> writeType(DataTypeEnum.Int32Type).array();
-            case BooleanType d -> writeType(DataTypeEnum.BooleanType).array();
-            case DateType d -> writeType(DataTypeEnum.DateType).array();
-            case VarCharType d -> {
-                Writer w = writeType(DataTypeEnum.VarCharType);
-                // Insert max string length
-                w.write(int32Type, d.getLength());
-                yield w.array();
-            }
-            case BytesType d -> {
-                Writer w = writeType(DataTypeEnum.BytesType);
-                // Insert max string length
-                w.write(int32Type, d.getLength());
-                yield w.array();
-            }
-            case StructType d -> {
-                Writer w = writeType(DataTypeEnum.StructType);
-                // Insert column data count
-                w.write(int32Type, d.getFields().size());
-                // Insert all the field and records in order
-                for (Pair<String, DataType<?>> field : d.getFields()) {
-                    w.write(columnNameType, field.getKey());
-                    w.write(serializeType(field.getValue()));
-                }
-                yield w.array();
-            }
-        };
+            return w.array();
+        }
     }
 
     // Variable length parser/serializer
@@ -170,13 +183,14 @@ public class DataTypeSerializer implements Serializer<byte[], DataType<?>> {
         }
     }
 
+    private static final Deserializer deserializer = new Deserializer();
     /**
      * Deserializes a datatype into its byte representation,
      * Allowing storage of the datatype itself (Metadata)
      */
     @Override
     public byte[] deserialize(DataType<?> type) {
-        return serializeType(type);
+        return type.accept(deserializer);
     }
 
     @Override

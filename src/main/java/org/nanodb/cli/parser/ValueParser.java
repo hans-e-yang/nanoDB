@@ -1,6 +1,9 @@
 package org.nanodb.cli.parser;
 
+import org.nanodb.internal.condition.AndCondition;
+import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.Condition;
+import org.nanodb.internal.condition.OrCondition;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.utils.Pair;
 
@@ -86,7 +89,7 @@ public class ValueParser {
      * This method recursively traverses the condition tree and parses all comparison values.
      * Returns a new condition tree with parsed values.
      * 
-     * @param condition The condition to parse (can be Condition.Comparison, Condition.And, or Condition.Or)
+     * @param condition The condition to parse (can be ComparisonCondition, AndCondition, or OrCondition)
      * @param schema The StructType schema defining expected types
      * @return A new condition tree with parsed values, or null if input is null
      * @throws ParseException if parsing fails or column not found in schema
@@ -96,34 +99,42 @@ public class ValueParser {
             return null;
         }
 
-        return switch (condition) {
-            case Condition.Boolean constant -> constant;
-            case Condition.Comparison comparison -> parseComparison(comparison, schema);
-            case Condition.And and -> new Condition.And(
-                    parseConditionValues(and.left(), schema),
-                    parseConditionValues(and.right(), schema));
-            case Condition.Or or -> new Condition.Or(
-                    parseConditionValues(or.left(), schema),
-                    parseConditionValues(or.right(), schema));
-            case Condition.Not not -> new Condition.Not(
-                    parseConditionValues(not.condition(), schema));
-        };
-    }
+        if (condition instanceof ComparisonCondition) {
+            // Base case: parse the comparison value and create a new condition
+            ComparisonCondition comp = (ComparisonCondition) condition;
+            String columnName = comp.getColumn();
+            Object value = comp.getValue();
+            String stringValue = value instanceof String ? (String) value : value.toString();
 
-    /** Parses one comparison's literal into the column's declared type. */
-    private static Condition.Comparison parseComparison(Condition.Comparison comparison, StructType schema)
-            throws ParseException {
-        String columnName = comparison.column();
-        Object value = comparison.value();
-        String stringValue = value instanceof String ? (String) value : value.toString();
+            // Find the column type in schema
+            DataType<?> expectedType = getColumnType(columnName, schema);
 
-        DataType<?> expectedType = getColumnType(columnName, schema);
-        if (expectedType == null) {
-            throw new ParseException("Column not found in schema: " + columnName, 0);
+            if (expectedType == null) {
+                throw new ParseException("Column not found in schema: " + columnName, 0);
+            }
+
+            // Parse the string value to the appropriate type
+            Object parsedValue = parseValue(stringValue, expectedType);
+            
+            // Create a new ComparisonCondition with the parsed value
+            return new ComparisonCondition(columnName, comp.getOp(), parsedValue);
+
+        } else if (condition instanceof AndCondition) {
+            // Recursive case: traverse left and right children, create new AndCondition
+            AndCondition andCond = (AndCondition) condition;
+            Condition parsedLeft = parseConditionValues(andCond.getLeft(), schema);
+            Condition parsedRight = parseConditionValues(andCond.getRight(), schema);
+            return new AndCondition(parsedLeft, parsedRight);
+
+        } else if (condition instanceof OrCondition) {
+            // Recursive case: traverse left and right children, create new OrCondition
+            OrCondition orCond = (OrCondition) condition;
+            Condition parsedLeft = parseConditionValues(orCond.getLeft(), schema);
+            Condition parsedRight = parseConditionValues(orCond.getRight(), schema);
+            return new OrCondition(parsedLeft, parsedRight);
         }
-
-        Object parsedValue = parseValue(stringValue, expectedType);
-        return new Condition.Comparison(columnName, comparison.op(), parsedValue);
+        
+        return condition;
     }
 
     /**

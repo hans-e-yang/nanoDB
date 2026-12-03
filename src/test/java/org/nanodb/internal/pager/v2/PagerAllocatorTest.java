@@ -2,35 +2,35 @@ package org.nanodb.internal.pager.v2;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.nanodb.internal.pager.v2.io.PageIO;
 
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class PagerAllocatorTest {
 
     @Test
     public void allocatesAndFreesPages(@TempDir Path dir) throws Exception {
-        try (PageIO pager = new PageIO(dir.resolve("alloc.ndb").toString(), 4096)) {
-            PageAllocator alloc = new PageAllocator(pager);
+        PageSystem pager = new PageSystem(dir.resolve("alloc.ndb").toString(), 4096);
+        try {
+            PagerAllocator alloc = pager.allocator();
 
-            assertTrue(pager.readPage(0).readBit(0)); // the bitmap page itself
-            assertTrue(pager.readPage(0).readBit(1)); // reserved initial page
-            assertEquals(1, alloc.getInitialPageId());
+            assertTrue(alloc.isAllocated(0)); // the bitmap page itself
+            assertTrue(alloc.isAllocated(1)); // reserved initial page
+            assertEquals(1, pager.getInitialPageId());
 
-            int first = alloc.createPage().getId();
+            int first = pager.createNewPage();
             assertEquals(2, first);
-            assertTrue(pager.readPage(0).readBit(first));
+            assertTrue(alloc.isAllocated(first));
 
-            int second = alloc.createPage().getId();
+            int second = pager.createNewPage();
             assertEquals(3, second);
 
-            alloc.deletePage(first);
-            assertFalse(pager.readPage(0).readBit(first));
-            assertEquals(first, alloc.createPage().getId()); // frees are reusable
+            pager.deletePage(first);
+            assertFalse(alloc.isAllocated(first));
+            assertEquals(first, pager.createNewPage()); // frees are reusable
+        } finally {
+            pager.close();
         }
     }
 
@@ -38,16 +38,22 @@ public class PagerAllocatorTest {
     public void persistsAllocationAcrossReopen(@TempDir Path dir) throws Exception {
         String file = dir.resolve("alloc-reopen.ndb").toString();
 
+        PageSystem first = new PageSystem(file, 4096);
         int page;
-        try (PageIO pager = new PageIO(file, 4096)) {
-            page = new PageAllocator(pager).createPage().getId();
-            pager.sync();
+        try {
+            page = first.createNewPage();
+        } finally {
+            first.close();
         }
 
-        try (PageIO reopened = new PageIO(file, 4096)) {
-            assertTrue(reopened.readPage(0).readBit(0));
-            assertTrue(reopened.readPage(0).readBit(1));
-            assertTrue(reopened.readPage(0).readBit(page));
+        PageSystem reopened = new PageSystem(file, 4096);
+        try {
+            PagerAllocator alloc = reopened.allocator();
+            assertTrue(alloc.isAllocated(0));
+            assertTrue(alloc.isAllocated(1));
+            assertTrue(alloc.isAllocated(page));
+        } finally {
+            reopened.close();
         }
     }
 }

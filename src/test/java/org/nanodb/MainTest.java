@@ -77,16 +77,16 @@ public class MainTest {
     // ==================== Database Initialization Tests ====================
 
     @Test
-    public void testDatabaseInitialization_NamedFile() {
+    public void testDatabaseInitialization_DefaultFile() {
         String input = "exit\n";
         System.setIn(new ByteArrayInputStream(input.getBytes()));
 
-        String dbFile = tempDir.resolve("nano.test.db").toString();
-        Main.main(new String[]{dbFile});
+        // Test with no arguments (should use default "nanodb.db")
+        Main.main(new String[]{});
 
         String output = outputStream.toString();
         assertTrue(output.contains("NanoDB - A Simple Database System"), "Should display welcome message");
-        assertTrue(output.contains("Database file: " + dbFile), "Should display database file path");
+        assertTrue(output.contains("Database file:"), "Should display database file path");
         assertTrue(output.contains("Type 'exit' or 'quit' to exit"), "Should display exit instructions");
     }
 

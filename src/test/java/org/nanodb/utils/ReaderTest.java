@@ -66,4 +66,22 @@ public class ReaderTest {
 		Reader reader = new Reader(tooSmall);
 		assertThrows(IllegalArgumentException.class, () -> reader.read(int32));
 	}
+
+	@Test
+	@DisplayName("Reads custom 1-byte DataType sequentially then overflows on extra read")
+	void readCustomOneByteType() {
+		DataType<Byte> oneByteType = new DataType<>() {
+			@Override public Byte fromBytes(java.nio.ByteBuffer bytes, int offset) { return bytes.get(offset); }
+			@Override public void writeBytes(java.nio.ByteBuffer bytes, int offset, Byte data) { bytes.put(offset, data); }
+			@Override public int byteSize() { return 1; }
+			@Override public <T2> T2 accept(org.nanodb.internal.primitives.DataTypeVisitor<T2> visitor) { return null; }
+		};
+
+		byte[] data = new byte[]{10, 20, 30};
+		Reader reader = new Reader(data);
+		assertEquals((byte)10, reader.read(oneByteType));
+		assertEquals((byte)20, reader.read(oneByteType));
+		assertEquals((byte)30, reader.read(oneByteType));
+		assertThrows(IllegalArgumentException.class, () -> reader.read(oneByteType));
+	}
 }

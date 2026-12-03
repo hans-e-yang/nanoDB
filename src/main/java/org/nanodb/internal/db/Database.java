@@ -2,11 +2,12 @@ package org.nanodb.internal.db;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
-import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.utils.serializer.DataTypeSerializer;
+import org.nanodb.utils.Table;
 import org.nanodb.internal.tableFactory.TableFactory;
 import org.nanodb.utils.Pair;
 
@@ -25,11 +26,10 @@ public class Database extends Db {
 
     private static final StructType tableDefinitionType;
     static {
-        List<Pair<String, DataType<?>>> fields = new ArrayList<>(List.of(
-                new Pair<>(NAME_FIELD, new VarCharType(MAXIMUM_TABLE_NAME_LENGTH)),
-                new Pair<>(PTR_FIELD, new Int32Type()),
-                new Pair<>(DEFINITION_FIELD, new BytesType(MAXIMUM_TABLE_DEFINITION_LENGTH))
-        ));
+        List<Pair<String, DataType<?>>> fields = new ArrayList<>();
+        fields.add(new Pair<>(NAME_FIELD, new VarCharType(MAXIMUM_TABLE_NAME_LENGTH)));
+        fields.add(new Pair<>(PTR_FIELD, new Int32Type()));
+        fields.add(new Pair<>(DEFINITION_FIELD, new BytesType(MAXIMUM_TABLE_DEFINITION_LENGTH)));
         tableDefinitionType = new StructType(fields);
     }
 
@@ -42,7 +42,6 @@ public class Database extends Db {
         } catch (MissingWhereConditionException e) {
             throw new NanoDBException("Failed to load tables", e);
         }
-
         // Load the table definitions
         for (Map<String, Object> table : tables) {
             String tableName = (String) table.get(NAME_FIELD);
@@ -63,11 +62,10 @@ public class Database extends Db {
         InternalTable newTable = this.tableFactory.createNew(schema);
 
         // Write to metadata
-        Map<String, Object> tableDefinition = new HashMap<>(Map.of(
-            NAME_FIELD, tableName,
-            PTR_FIELD, newTable.getInitialId(),
-            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema)
-        ));
+        Map<String, Object> tableDefinition = new HashMap<>();
+        tableDefinition.put(NAME_FIELD, tableName);
+        tableDefinition.put(PTR_FIELD, newTable.getInitialId());
+        tableDefinition.put(DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema));
         metadata.insert(tableDefinition);
 
         // Also add to memory
@@ -84,7 +82,7 @@ public class Database extends Db {
 
         // remove from metadata where name equal tablename
         try {
-            metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
+            metadata.delete(new ComparisonCondition(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
         } catch (MissingWhereConditionException e) {
             throw new NanoDBException("Failed to delete table metadata", e);
         }

@@ -88,7 +88,7 @@ public class ORMSystemTest {
 
         // Query Alice's posts
         List<Post> alicePosts = blog.posts.select(
-                new Condition.Comparison("authorId", ComparisonOperation.EQUAL, 1),
+                new ComparisonCondition("authorId", ComparisonOperation.EQUAL, 1),
                 10);
 
         assertEquals(1, alicePosts.size());
@@ -96,7 +96,7 @@ public class ORMSystemTest {
 
         // Update post
         blog.posts.update(
-                new Condition.Comparison("postId", ComparisonOperation.EQUAL, 101),
+                new ComparisonCondition("postId", ComparisonOperation.EQUAL, 101),
                 post -> {
                     post.content = "Updated content from Alice";
                     return post;
@@ -105,13 +105,13 @@ public class ORMSystemTest {
 
         // Verify update
         List<Post> updated = blog.posts.select(
-                new Condition.Comparison("postId", ComparisonOperation.EQUAL, 101),
+                new ComparisonCondition("postId", ComparisonOperation.EQUAL, 101),
                 1);
         assertEquals("Updated content from Alice", updated.get(0).content);
 
         // Delete Bob's post
         blog.posts.delete(
-                new Condition.Comparison("authorId", ComparisonOperation.EQUAL, 2),
+                new ComparisonCondition("authorId", ComparisonOperation.EQUAL, 2),
                 10);
 
         assertEquals(1, blog.posts.selectAll().size());
@@ -125,7 +125,7 @@ public class ORMSystemTest {
     void testEmptyResultSet() throws Exception {
         String dbFile = tempDir.resolve("empty.db").toString();
         try (BlogDb blog = new BlogDb(dbFile)) {
-            List<User> users = blog.users.select(new Condition.Comparison("userId", ComparisonOperation.EQUAL, 999), 10);
+            List<User> users = blog.users.select(new ComparisonCondition("userId", ComparisonOperation.EQUAL, 999), 10);
             assertTrue(users.isEmpty());
         }
     }
@@ -141,9 +141,9 @@ public class ORMSystemTest {
             user.email = "nomatch@example.com";
             user.createdAt = new Date();
             blog.users.insert(List.of(user));
-            int updated = blog.users.update(new Condition.Comparison("userId", ComparisonOperation.EQUAL, 999), u -> { u.username = "changed"; return u; }, 1);
+            int updated = blog.users.update(new ComparisonCondition("userId", ComparisonOperation.EQUAL, 999), u -> { u.username = "changed"; return u; }, 1);
             assertEquals(0, updated);
-            int deleted = blog.users.delete(new Condition.Comparison("userId", ComparisonOperation.EQUAL, 999), 1);
+            int deleted = blog.users.delete(new ComparisonCondition("userId", ComparisonOperation.EQUAL, 999), 1);
             assertEquals(0, deleted);
             List<User> users = blog.users.selectAll();
             assertEquals(1, users.size());

@@ -68,4 +68,11 @@ public class VarCharTypeTest {
     public void testByteSize() {
         assertEquals(10, type.byteSize());
     }
+
+    @Test
+    public void testVisitorPattern() {
+        TestDataTypeVisitor visitor = new TestDataTypeVisitor();
+        String result = type.accept(visitor);
+        assertEquals("visited", result);
+    }
 }

@@ -216,83 +216,83 @@ public class ValueParserTest {
 
     @Test
     public void testParseConditionValues_SimpleComparison() throws ParseException {
-        Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, "18");
+        ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, "18");
         
         Condition parsed = ValueParser.parseConditionValues(condition, testSchema);
         
         assertNotNull(parsed);
-        assertTrue(parsed instanceof Condition.Comparison);
-        Condition.Comparison parsedComp = (Condition.Comparison) parsed;
-        assertEquals(18, parsedComp.value());
-        assertTrue(parsedComp.value() instanceof Integer);
+        assertTrue(parsed instanceof ComparisonCondition);
+        ComparisonCondition parsedComp = (ComparisonCondition) parsed;
+        assertEquals(18, parsedComp.getValue());
+        assertTrue(parsedComp.getValue() instanceof Integer);
     }
 
     @Test
     public void testParseConditionValues_StringComparison() throws ParseException {
-        Condition.Comparison condition = new Condition.Comparison("name", ComparisonOperation.EQUAL, "Alice");
+        ComparisonCondition condition = new ComparisonCondition("name", ComparisonOperation.EQUAL, "Alice");
         
         Condition parsed = ValueParser.parseConditionValues(condition, testSchema);
         
-        assertTrue(parsed instanceof Condition.Comparison);
-        Condition.Comparison parsedComp = (Condition.Comparison) parsed;
-        assertEquals("Alice", parsedComp.value());
-        assertTrue(parsedComp.value() instanceof String);
+        assertTrue(parsed instanceof ComparisonCondition);
+        ComparisonCondition parsedComp = (ComparisonCondition) parsed;
+        assertEquals("Alice", parsedComp.getValue());
+        assertTrue(parsedComp.getValue() instanceof String);
     }
 
     @Test
     public void testParseConditionValues_AndCondition() throws ParseException {
-        Condition.Comparison left = new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, "18");
-        Condition.Comparison right = new Condition.Comparison("id", ComparisonOperation.EQUAL, "5");
-        Condition.And andCondition = new Condition.And(left, right);
+        ComparisonCondition left = new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, "18");
+        ComparisonCondition right = new ComparisonCondition("id", ComparisonOperation.EQUAL, "5");
+        AndCondition andCondition = new AndCondition(left, right);
         
         Condition parsed = ValueParser.parseConditionValues(andCondition, testSchema);
         
-        assertTrue(parsed instanceof Condition.And);
-        Condition.And parsedAnd = (Condition.And) parsed;
-        Condition.Comparison parsedLeft = (Condition.Comparison) parsedAnd.left();
-        Condition.Comparison parsedRight = (Condition.Comparison) parsedAnd.right();
-        assertEquals(18, parsedLeft.value());
-        assertEquals(5, parsedRight.value());
+        assertTrue(parsed instanceof AndCondition);
+        AndCondition parsedAnd = (AndCondition) parsed;
+        ComparisonCondition parsedLeft = (ComparisonCondition) parsedAnd.getLeft();
+        ComparisonCondition parsedRight = (ComparisonCondition) parsedAnd.getRight();
+        assertEquals(18, parsedLeft.getValue());
+        assertEquals(5, parsedRight.getValue());
     }
 
     @Test
     public void testParseConditionValues_OrCondition() throws ParseException {
-        Condition.Comparison left = new Condition.Comparison("age", ComparisonOperation.LESS_THAN, "65");
-        Condition.Comparison right = new Condition.Comparison("name", ComparisonOperation.EQUAL, "Admin");
-        Condition.Or orCondition = new Condition.Or(left, right);
+        ComparisonCondition left = new ComparisonCondition("age", ComparisonOperation.LESS_THAN, "65");
+        ComparisonCondition right = new ComparisonCondition("name", ComparisonOperation.EQUAL, "Admin");
+        OrCondition orCondition = new OrCondition(left, right);
         
         Condition parsed = ValueParser.parseConditionValues(orCondition, testSchema);
         
-        assertTrue(parsed instanceof Condition.Or);
-        Condition.Or parsedOr = (Condition.Or) parsed;
-        Condition.Comparison parsedLeft = (Condition.Comparison) parsedOr.left();
-        Condition.Comparison parsedRight = (Condition.Comparison) parsedOr.right();
-        assertEquals(65, parsedLeft.value());
-        assertEquals("Admin", parsedRight.value());
+        assertTrue(parsed instanceof OrCondition);
+        OrCondition parsedOr = (OrCondition) parsed;
+        ComparisonCondition parsedLeft = (ComparisonCondition) parsedOr.getLeft();
+        ComparisonCondition parsedRight = (ComparisonCondition) parsedOr.getRight();
+        assertEquals(65, parsedLeft.getValue());
+        assertEquals("Admin", parsedRight.getValue());
     }
 
     @Test
     public void testParseConditionValues_NestedConditions() throws ParseException {
         // (age > 18 AND id = 5) OR name = 'Alice'
-        Condition.Comparison cond1 = new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, "18");
-        Condition.Comparison cond2 = new Condition.Comparison("id", ComparisonOperation.EQUAL, "5");
-        Condition.Comparison cond3 = new Condition.Comparison("name", ComparisonOperation.EQUAL, "Alice");
+        ComparisonCondition cond1 = new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, "18");
+        ComparisonCondition cond2 = new ComparisonCondition("id", ComparisonOperation.EQUAL, "5");
+        ComparisonCondition cond3 = new ComparisonCondition("name", ComparisonOperation.EQUAL, "Alice");
         
-        Condition.And andCond = new Condition.And(cond1, cond2);
-        Condition.Or orCond = new Condition.Or(andCond, cond3);
+        AndCondition andCond = new AndCondition(cond1, cond2);
+        OrCondition orCond = new OrCondition(andCond, cond3);
         
         Condition parsed = ValueParser.parseConditionValues(orCond, testSchema);
         
-        assertTrue(parsed instanceof Condition.Or);
-        Condition.Or parsedOr = (Condition.Or) parsed;
-        Condition.And parsedAnd = (Condition.And) parsedOr.left();
-        Condition.Comparison parsedCond1 = (Condition.Comparison) parsedAnd.left();
-        Condition.Comparison parsedCond2 = (Condition.Comparison) parsedAnd.right();
-        Condition.Comparison parsedCond3 = (Condition.Comparison) parsedOr.right();
+        assertTrue(parsed instanceof OrCondition);
+        OrCondition parsedOr = (OrCondition) parsed;
+        AndCondition parsedAnd = (AndCondition) parsedOr.getLeft();
+        ComparisonCondition parsedCond1 = (ComparisonCondition) parsedAnd.getLeft();
+        ComparisonCondition parsedCond2 = (ComparisonCondition) parsedAnd.getRight();
+        ComparisonCondition parsedCond3 = (ComparisonCondition) parsedOr.getRight();
         
-        assertEquals(18, parsedCond1.value());
-        assertEquals(5, parsedCond2.value());
-        assertEquals("Alice", parsedCond3.value());
+        assertEquals(18, parsedCond1.getValue());
+        assertEquals(5, parsedCond2.getValue());
+        assertEquals("Alice", parsedCond3.getValue());
     }
 
     @Test
@@ -304,7 +304,7 @@ public class ValueParserTest {
 
     @Test
     public void testParseConditionValues_InvalidColumn() {
-        Condition.Comparison condition = new Condition.Comparison("invalidColumn", ComparisonOperation.EQUAL, "value");
+        ComparisonCondition condition = new ComparisonCondition("invalidColumn", ComparisonOperation.EQUAL, "value");
         
         assertThrows(ParseException.class, () -> {
             ValueParser.parseConditionValues(condition, testSchema);
@@ -313,7 +313,7 @@ public class ValueParserTest {
 
     @Test
     public void testParseConditionValues_InvalidType() {
-        Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.EQUAL, "not-a-number");
+        ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.EQUAL, "not-a-number");
         
         assertThrows(ParseException.class, () -> {
             ValueParser.parseConditionValues(condition, testSchema);
@@ -323,51 +323,65 @@ public class ValueParserTest {
     @Test
     public void testParseConditionValues_NumericValueAlreadyParsed() throws ParseException {
         // value provided as Integer not String; should be re-parsed via toString
-        Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.EQUAL, 123); // Integer instance
+        ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.EQUAL, 123); // Integer instance
         Condition parsed = ValueParser.parseConditionValues(condition, testSchema);
-        assertTrue(parsed instanceof Condition.Comparison);
-        Condition.Comparison parsedComp = (Condition.Comparison) parsed;
-        assertEquals(123, parsedComp.value());
-        assertTrue(parsedComp.value() instanceof Integer);
+        assertTrue(parsed instanceof ComparisonCondition);
+        ComparisonCondition parsedComp = (ComparisonCondition) parsed;
+        assertEquals(123, parsedComp.getValue());
+        assertTrue(parsedComp.getValue() instanceof Integer);
+    }
+
+    // Dummy condition type not handled explicitly to cover passthrough branch
+    private static class DummyCondition implements Condition {
+        @Override
+        public boolean accept(ConditionVisitor visitor) { return true; }
+    }
+
+    @Test
+    public void testParseConditionValues_UnhandledConditionPassthrough() throws ParseException {
+        DummyCondition dummy = new DummyCondition();
+        Condition parsed = ValueParser.parseConditionValues(dummy, testSchema);
+        // Should be identical instance because parser doesn't transform unknown types
+        assertSame(dummy, parsed);
     }
 
     @Test
     public void testParseConditionValues_DateComparison() throws ParseException {
-        Condition.Comparison condition = new Condition.Comparison("birthdate", ComparisonOperation.GREATER_THAN, "2000-01-01");
+        ComparisonCondition condition = new ComparisonCondition("birthdate", ComparisonOperation.GREATER_THAN, "2000-01-01");
         
         Condition parsed = ValueParser.parseConditionValues(condition, testSchema);
         
-        assertTrue(parsed instanceof Condition.Comparison);
-        Condition.Comparison parsedComp = (Condition.Comparison) parsed;
-        assertTrue(parsedComp.value() instanceof Date);
+        assertTrue(parsed instanceof ComparisonCondition);
+        ComparisonCondition parsedComp = (ComparisonCondition) parsed;
+        assertTrue(parsedComp.getValue() instanceof Date);
     }
 
     @Test
     public void testParseConditionValues_ComplexNesting() throws ParseException {
         // ((age > 18 AND age < 65) AND name = 'Alice') OR id = 999
-        Condition.Comparison ageLower = new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, "18");
-        Condition.Comparison ageUpper = new Condition.Comparison("age", ComparisonOperation.LESS_THAN, "65");
-        Condition.Comparison nameCheck = new Condition.Comparison("name", ComparisonOperation.EQUAL, "Alice");
-        Condition.Comparison idCheck = new Condition.Comparison("id", ComparisonOperation.EQUAL, "999");
+        ComparisonCondition ageLower = new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, "18");
+        ComparisonCondition ageUpper = new ComparisonCondition("age", ComparisonOperation.LESS_THAN, "65");
+        ComparisonCondition nameCheck = new ComparisonCondition("name", ComparisonOperation.EQUAL, "Alice");
+        ComparisonCondition idCheck = new ComparisonCondition("id", ComparisonOperation.EQUAL, "999");
         
-        Condition.And ageRange = new Condition.And(ageLower, ageUpper);
-        Condition.And ageAndName = new Condition.And(ageRange, nameCheck);
-        Condition.Or finalCond = new Condition.Or(ageAndName, idCheck);
+        AndCondition ageRange = new AndCondition(ageLower, ageUpper);
+        AndCondition ageAndName = new AndCondition(ageRange, nameCheck);
+        OrCondition finalCond = new OrCondition(ageAndName, idCheck);
         
         Condition parsed = ValueParser.parseConditionValues(finalCond, testSchema);
         
-        assertTrue(parsed instanceof Condition.Or);
-        Condition.Or parsedOr = (Condition.Or) parsed;
-        Condition.And parsedAgeAndName = (Condition.And) parsedOr.left();
-        Condition.And parsedAgeRange = (Condition.And) parsedAgeAndName.left();
-        Condition.Comparison parsedAgeLower = (Condition.Comparison) parsedAgeRange.left();
-        Condition.Comparison parsedAgeUpper = (Condition.Comparison) parsedAgeRange.right();
-        Condition.Comparison parsedNameCheck = (Condition.Comparison) parsedAgeAndName.right();
-        Condition.Comparison parsedIdCheck = (Condition.Comparison) parsedOr.right();
+        assertTrue(parsed instanceof OrCondition);
+        OrCondition parsedOr = (OrCondition) parsed;
+        AndCondition parsedAgeAndName = (AndCondition) parsedOr.getLeft();
+        AndCondition parsedAgeRange = (AndCondition) parsedAgeAndName.getLeft();
+        ComparisonCondition parsedAgeLower = (ComparisonCondition) parsedAgeRange.getLeft();
+        ComparisonCondition parsedAgeUpper = (ComparisonCondition) parsedAgeRange.getRight();
+        ComparisonCondition parsedNameCheck = (ComparisonCondition) parsedAgeAndName.getRight();
+        ComparisonCondition parsedIdCheck = (ComparisonCondition) parsedOr.getRight();
         
-        assertEquals(18, parsedAgeLower.value());
-        assertEquals(65, parsedAgeUpper.value());
-        assertEquals("Alice", parsedNameCheck.value());
-        assertEquals(999, parsedIdCheck.value());
+        assertEquals(18, parsedAgeLower.getValue());
+        assertEquals(65, parsedAgeUpper.getValue());
+        assertEquals("Alice", parsedNameCheck.getValue());
+        assertEquals(999, parsedIdCheck.getValue());
     }
 }

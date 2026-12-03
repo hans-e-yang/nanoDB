@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class ArrayType<T> implements DataType<List<T>> {
+public class ArrayType<T> implements DataType<List<T>> {
     private final DataType<T> elementType;
     private final int length;
 
@@ -62,4 +62,6 @@ public final class ArrayType<T> implements DataType<List<T>> {
         }
     }
 
+    @Override
+    public <T2> T2 accept(DataTypeVisitor<T2> visitor) {return visitor.visit(this);}
 }
