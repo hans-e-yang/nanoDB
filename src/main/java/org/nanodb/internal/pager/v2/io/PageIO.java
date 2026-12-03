@@ -290,6 +290,8 @@ public class PageIO implements Pager {
 
     @Override
     public void close() {
+        if (activeTransaction != null) {rollback();}
+        sync();
         IOException failure = null;
         failure = Closeables.close(file, failure);
         failure = Closeables.close(walWriter, failure);
