@@ -18,14 +18,22 @@ public interface Page {
     Page seek(int position);
 
     <T> T read(DataType<T> type);
+    <T> T read(DataType<T> type, int offset);
 
     <T> Page write(DataType<T> type, T value);
+    <T> Page write(DataType<T> type, T value, int offset);
+
 
     byte[] getData();
 
     ByteBuffer getBuffer();
 
-    Page writeBytes(byte[] data);
-
     Page writeBytes(int offset, byte[] data);
+
+    /**
+     * Copies {@code length} bytes from {@code srcOffset} to {@code destOffset}
+     * within the page, like {@link System#arraycopy}. The move is overlap-safe,
+     * so shifting an array left or right in place works.
+     */
+    Page moveBytes(int srcOffset, int destOffset, int length);
 }

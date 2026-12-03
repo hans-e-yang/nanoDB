@@ -3,9 +3,11 @@ package org.nanodb.integration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.db.Database;
-import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.tableFactory.LinkedListTableFactory;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.*;
+import org.nanodb.internal.table.BPlusTreeTable.BPlusTreeTable;
+import org.nanodb.internal.table.HeapTable.HeapTable;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;
@@ -23,15 +25,13 @@ public class DatabaseIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FilePager pager;
+    private Pager pager;
     private Database db;
     
     @BeforeEach
     void setUp() throws Exception {
-        String dbFile = tempDir.resolve("db_integration.db").toString();
-        pager = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-        db = new Database(factory);
+        pager = TestPagers.open(tempDir, "db_integration.db");
+        db = new Database(pager);
     }
     
     @AfterEach
@@ -93,12 +93,10 @@ public class DatabaseIntegrationTest {
         db.getTable("persistent").insert(List.of(row));
         
         // Close and reopen
-        String dbFile = tempDir.resolve("db_integration.db").toString();
         pager.close();
         
-        pager = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-        db = new Database(factory);
+        pager = TestPagers.open(tempDir, "db_integration.db");
+        db = new Database(pager);
         
         // Verify table and data exist
         assertTrue(db.tableExists("persistent"));
@@ -129,5 +127,41 @@ public class DatabaseIntegrationTest {
         List<String> retrievedTags = (List<String>) results.get(0).get("tags");
         assertEquals(3, retrievedTags.size());
         assertEquals("java", retrievedTags.get(0));
+    }
+
+    @Test
+    @DisplayName("Kind selects heap vs B+tree and survives reopen")
+    void testTableKindSelection() throws Exception {
+        StructType schema = new StructType(Arrays.asList(
+                new Pair<>("id", new Int32Type()),
+                new Pair<>("name", new VarCharType(30))));
+
+        assertTrue(db.createTable("heap_table", schema));
+        assertTrue(db.createTable("btree_table", schema, "id"));
+
+        assertTrue(db.getTable("heap_table") instanceof HeapTable);
+        assertTrue(db.getTable("btree_table") instanceof BPlusTreeTable);
+
+        // Both accept inserts; the heap has no key, the B+tree keys on id.
+        Map<String, Object> heapRow = new HashMap<>();
+        heapRow.put("id", 1);
+        heapRow.put("name", "heap");
+        db.getTable("heap_table").insert(List.of(heapRow));
+
+        Map<String, Object> btreeRow = new HashMap<>();
+        btreeRow.put("id", 2);
+        btreeRow.put("name", "btree");
+        db.getTable("btree_table").insert(List.of(btreeRow));
+
+        pager.sync();
+        pager.close();
+
+        pager = TestPagers.open(tempDir, "db_integration.db");
+        db = new Database(pager);
+
+        assertTrue(db.getTable("heap_table") instanceof HeapTable);
+        assertTrue(db.getTable("btree_table") instanceof BPlusTreeTable);
+        assertEquals(1, db.getTable("heap_table").selectAll().size());
+        assertEquals(1, db.getTable("btree_table").selectAll().size());
     }
 }

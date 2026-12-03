@@ -2,10 +2,9 @@ package org.nanodb.internal.db;
 
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
-import org.nanodb.utils.Table;
-import org.nanodb.internal.tableFactory.TableFactory;
 
 import java.util.List;
+import java.util.Optional;
 
 // Should represent the data structure representing the database
 // Better errors may need to be implemented
@@ -24,7 +23,12 @@ public abstract class Db {
     // @param tableName the name of the new table
     // @param schema the structure defining the schema of the table
     // @return true if the table is created successfully, false otherwise
-    public abstract boolean createTable(String tableName, StructType schema);
+    public abstract boolean createTable(String tableName, StructType schema, String keyColumn);
+
+    /** Creates a table without a key, i.e. a heap table. */
+    public boolean createTable(String tableName, StructType schema) {
+        return createTable(tableName, schema, null);
+    }
     // Drops an existing table from the database.
     //
     // @param tableName the name of the table to drop
@@ -47,4 +51,10 @@ public abstract class Db {
     public abstract StructType getTableSchema(String tableName);
 
     public boolean tableExists(String tableName) { return this.getTable(tableName) != null;}
+
+    /** The primary-key column of the table, or empty for a heap table. */
+    public Optional<String> getPrimaryKey(String tableName) {
+        InternalTable table = getTable(tableName);
+        return table == null ? Optional.empty() : table.getKeyColumn();
+    }
 }

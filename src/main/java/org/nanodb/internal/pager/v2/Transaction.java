@@ -1,11 +1,9 @@
 package org.nanodb.internal.pager.v2;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
-import org.nanodb.internal.pager.v2.api.Page;
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.pager.v2.io.PageIO;
 
@@ -16,7 +14,7 @@ import org.nanodb.internal.pager.v2.io.PageIO;
  */
 public class Transaction implements Pager {
     private final PageIO pager;
-    private final Map<Integer, org.nanodb.internal.pager.v2.Page> pendingSet = new HashMap<>();
+    private final Map<Integer, Page> pendingSet = new HashMap<>();
 
     private int depth = 1;
 

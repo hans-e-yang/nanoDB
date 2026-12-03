@@ -1,8 +1,10 @@
 package org.nanodb.orm.internal;
 
+import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.orm.BaseModel;
 import org.nanodb.orm.annotations.MaximumLength;
+import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.utils.Pair;
 
 import java.lang.annotation.Annotation;
@@ -49,17 +51,6 @@ public class ClassToDataType {
         throw new UnsupportedOperationException("This datatype is not supported by the ORM system: " + type.getTypeName());
     }
 
-    // Class whose purpose is only to sort fields by their name
-    static class FieldComparator implements Comparator<Field> {
-        // Just a minor optimization, mimicking the singleton pattern
-        // This function holds no state anyway, so it isn't a problem to expose it.
-        public static final FieldComparator instance = new FieldComparator();
-
-        @Override
-        public int compare(Field o1, Field o2) {
-            return o1.getName().compareTo(o2.getName());
-        }
-    }
     public static StructType getDataType(Class<? extends BaseModel> objClass) {
         List<Pair<String, DataType<?>>> fields = new ArrayList<>();
 
@@ -67,7 +58,7 @@ public class ClassToDataType {
         // Filter out synthetic fields (like this$0 for inner classes)
          List<Field> fieldList = Arrays.stream(objClass.getDeclaredFields())
                 .filter(f -> !f.isSynthetic())
-                .sorted(FieldComparator.instance)
+                .sorted((x, y) -> x.getName().compareTo(y.getName()))
                  .toList();
 
          if (fieldList.size() == 0) throw new UnsupportedOperationException(
@@ -83,4 +74,15 @@ public class ClassToDataType {
 
         return new StructType(fields);
     }
+
+    public static Optional<String> getPrimaryKey(Class<? extends BaseModel> objClass) {
+        List<String> keys = Arrays.stream(objClass.getDeclaredFields())
+            .filter(f -> f.getAnnotation(PrimaryKey.class) != null)
+            .map(f -> f.getName())
+            .toList();
+
+        if (keys.size() > 1) {throw new NanoDBException("Composite keys are not supported!");}
+        return keys.isEmpty() ? Optional.empty() : Optional.of(keys.getFirst());
+    }
+    
 }

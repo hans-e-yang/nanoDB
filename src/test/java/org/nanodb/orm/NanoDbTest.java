@@ -4,8 +4,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.orm.annotations.Ignore;
+import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.db.Database;
+import org.nanodb.internal.table.BPlusTreeTable.BPlusTreeTable;
+import org.nanodb.internal.table.HeapTable.HeapTable;
 import java.util.List;
 
 import java.io.IOException;
@@ -36,6 +39,20 @@ public class NanoDbTest {
 	static class TestDbV2 extends NanoDb {
 		public Table<UserV2> users; // Should trigger migration if schema changed
 		public TestDbV2(String filename) throws IOException, IllegalAccessException { super(filename); }
+	}
+
+	// Same fields as User, but keyed on id, then on name.
+	public static class UserById extends BaseModel { @PrimaryKey public int id; public String name; }
+	public static class UserByName extends BaseModel { public int id; @PrimaryKey public String name; }
+
+	static class TestDbById extends NanoDb {
+		public Table<UserById> users;
+		public TestDbById(String filename) throws IOException, IllegalAccessException { super(filename); }
+	}
+
+	static class TestDbByName extends NanoDb {
+		public Table<UserByName> users;
+		public TestDbByName(String filename) throws IOException, IllegalAccessException { super(filename); }
 	}
 
 	@Test
@@ -71,6 +88,46 @@ public class NanoDbTest {
 			// Schemas should differ in field count and names
 			assertNotEquals(originalSchema.getFields().size(), newSchema.getFields().size());
 			assertTrue(newSchema.getFields().stream().anyMatch(p -> p.getKey().equals("age")));
+		}
+	}
+
+	@Test
+	@DisplayName("Migrates when a model gains, loses, or changes its primary key")
+	void migratesPrimaryKeyChanges(@TempDir Path tempDir) throws Exception {
+		String dbFile = tempDir.resolve("nano-pk.db").toString();
+
+		// No PK -> heap.
+		try (TestDb first = new TestDb(dbFile)) {
+			Database db = getInternalDatabase(first);
+			assertTrue(db.getTable("users") instanceof HeapTable);
+
+			User u = new User();
+			u.id = 1;
+			u.name = "one";
+			first.users.insert(u);
+		}
+
+		// Gains PK id -> B+tree, old heap rows dropped.
+		try (TestDbById second = new TestDbById(dbFile)) {
+			Database db = getInternalDatabase(second);
+			assertTrue(db.getTable("users") instanceof BPlusTreeTable);
+			assertEquals("id", db.getPrimaryKey("users").orElse(null));
+			assertEquals(0, second.users.selectAll().size(), "old heap rows should be dropped");
+		}
+
+		// PK changes id -> name -> still B+tree, but key changed and rows dropped.
+		try (TestDbByName third = new TestDbByName(dbFile)) {
+			Database db = getInternalDatabase(third);
+			assertTrue(db.getTable("users") instanceof BPlusTreeTable);
+			assertEquals("name", db.getPrimaryKey("users").orElse(null));
+			assertEquals(0, third.users.selectAll().size(), "old B+tree rows should be dropped");
+		}
+
+		// Loses PK -> heap.
+		try (TestDb fourth = new TestDb(dbFile)) {
+			Database db = getInternalDatabase(fourth);
+			assertTrue(db.getTable("users") instanceof HeapTable);
+			assertTrue(db.getPrimaryKey("users").isEmpty());
 		}
 	}
 

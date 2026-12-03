@@ -17,8 +17,10 @@ java -jar target/nanodb-cli.jar
 You will see the welcome message and prompt:
 
 ```
-Welcome to NanoDB CLI!
-Type 'help' for available commands, 'exit' to quit.
+NanoDB - A Simple Database System
+Database file: nanodb.db
+Type 'exit' or 'quit' to exit
+
 nanodb>
 ```
 
@@ -345,7 +347,8 @@ INSERT INTO students (id, name) VALUES ('abc', 'John')
 3. **Be careful with UPDATE/DELETE without WHERE**: These operations affect all rows
 4. **Use LIMIT to test queries**: Test your WHERE conditions with LIMIT before running on all rows
 5. **Table and column names are case-sensitive**: `Students` and `students` are different tables
-6. **Date format is strict**: Always use `YYYY-MM-DD` format for date values
+6. **Omit trailing semicolons**: the parser does not strip them, so they can become part of a value
+7. **Date formats**: `YYYY-MM-DD` is recommended; `YYYY/MM/DD`, `DD-MM-YYYY`, and `DD/MM/YYYY` are also accepted
 
 ---
 
@@ -361,8 +364,8 @@ NanoDB stores data in a file-based pager system. The database state persists acr
 - No support for aggregate functions (COUNT, SUM, AVG, etc.)
 - No support for GROUP BY or ORDER BY clauses
 - No support for ALTER TABLE (modify table schema)
-- No support for constraints (PRIMARY KEY, FOREIGN KEY, UNIQUE, etc.)
-- No support for indexes
+- No constraint syntax in `CREATE TABLE` (PRIMARY KEY, FOREIGN KEY, UNIQUE, etc.)
+- CLI-created tables are heap tables; B+tree primary keys are available through the embedded Java API and ORM
 - LIKE operator supports basic pattern matching but may have limited wildcard support
 
 ---
@@ -373,6 +376,8 @@ If you need assistance while using the CLI:
 1. Type `help` to see available commands
 2. Refer to this user guide for detailed syntax and examples
 3. Check error messages for specific issues with your queries
+
+For the storage design behind the CLI, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

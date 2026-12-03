@@ -7,9 +7,9 @@ import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementParser;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.tableFactory.LinkedListTableFactory;
+import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.pager.v2.io.PageIO;
 
 import java.io.IOException;
 import java.util.Scanner;
@@ -22,11 +22,10 @@ public class Main {
     private static final String PROMPT = "nanodb> ";
     private static final String DB_FILE = "nanodb.db";
     private static final int CHUNK_SIZE = 4096;
-    private static final int MAX_CHUNKS = 4096;
 
     public static void main(String[] args) {
         String dbFile = DB_FILE;
-        
+
         // Allow custom database file from command line
         if (args.length > 0) {
             dbFile = args[0];
@@ -39,9 +38,8 @@ public class Main {
 
         Pager pager = null;
         try {
-            pager = new FilePager(dbFile, CHUNK_SIZE, MAX_CHUNKS);
-            LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-            Db db = new Database(factory);
+            pager = new PageIO(dbFile, CHUNK_SIZE);
+            Db db = new Database(pager);
             
             runREPL(db);
             
@@ -52,7 +50,7 @@ public class Main {
             if (pager != null) {
                 try {
                     pager.close();
-                } catch (IOException e) {
+                } catch (NanoDBException e) {
                     System.err.println("Error closing database: " + e.getMessage());
                 }
             }
@@ -121,7 +119,7 @@ public class Main {
     private static void printHelp() {
         System.out.println("Available commands:");
         System.out.println("  CREATE TABLE <name> (<column> <type>, ...)");
-        System.out.println("    Types: int, varchar(<size>), bytes(<size>)");
+        System.out.println("    Types: int, varchar(<size>), date");
         System.out.println("  DROP TABLE <name>");
         System.out.println("  INSERT INTO <table> (<columns>) VALUES (<values>)");
         System.out.println("  SELECT <columns|*> FROM <table> [WHERE <condition>] [LIMIT <n>]");
