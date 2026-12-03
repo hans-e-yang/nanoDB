@@ -1,8 +1,8 @@
 package org.nanodb.internal.table.v1;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.pager.v1.Page;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.pager.v2.api.Page;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ConditionEvaluator;
 import org.nanodb.internal.primitives.Int32Type;
@@ -77,8 +77,6 @@ public class LinkedListTable extends InternalTable {
             for (Map<String, Object> row : newRecords) {
                 page.write(recordType, row);
             }
-
-            pager.updatePage(page);
         }
 
         /** Writes this node's header, leaving it empty and unlinked from any next node. */
@@ -88,9 +86,8 @@ public class LinkedListTable extends InternalTable {
         }
 
         public LinkedListNode createNewNode() {
-            nextPtr = pager.createNewPage();
+            nextPtr = pager.createPage().getId();
             page.seek(0).write(int32, nextPtr);
-            pager.updatePage(page);
             LinkedListNode next = getNext();
             next.initialize();
             return next;
@@ -107,7 +104,7 @@ public class LinkedListTable extends InternalTable {
     }
 
     public LinkedListTable(Pager pager, StructType recordType) {
-        int newChunkId = pager.createNewPage();
+        int newChunkId = pager.createPage().getId();
         this.pager = pager;
         this.startingBlockId = newChunkId;
         this.recordType = recordType;

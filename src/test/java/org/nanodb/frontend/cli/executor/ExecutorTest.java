@@ -7,12 +7,13 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementType;
 import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.primitives.*;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
 import java.io.ByteArrayOutputStream;
@@ -37,11 +38,11 @@ public class ExecutorTest {
 	private Statement statement;
 	private ByteArrayOutputStream outputStream;
 	private PrintStream originalOut;
-	private PageIO pager;
+	private Pager pager;
 
 	@BeforeEach
 	public void setUp() throws IOException {
-		pager = new PageIO(tempDir.resolve("test.db").toString(), 4096);
+		pager = TestPagers.open(tempDir, "test.db");
 		db = new Database(pager);
 		statement = new Statement();
 

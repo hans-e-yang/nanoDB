@@ -7,13 +7,13 @@ import java.util.List;
 import java.util.Map;
 
 import org.nanodb.internal.pager.v2.api.Pager;
-import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.VarCharType;
 import org.nanodb.internal.table.v2.node.BTreeNode;
 import org.nanodb.internal.table.v2.node.InternalNode;
 import org.nanodb.internal.table.v2.node.LeafNode;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
 /**
@@ -24,8 +24,6 @@ final class BTreeTestSupport {
 
     static final String KEY_ID = "id";
     static final String NAME = "name";
-
-    private static final int PAGE_SIZE = 4096;
 
     private BTreeTestSupport() {
     }
@@ -39,7 +37,7 @@ final class BTreeTestSupport {
      * else.</p>
      */
     static Pager openPager(Path dir, String filename) throws IOException {
-        return new PageIO(dir.resolve(filename).toString(), PAGE_SIZE);
+        return TestPagers.open(dir, filename);
     }
 
     static StructType rowType() {

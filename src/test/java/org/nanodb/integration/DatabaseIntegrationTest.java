@@ -3,8 +3,9 @@ package org.nanodb.integration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.db.Database;
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.*;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;
@@ -22,13 +23,12 @@ public class DatabaseIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private PageIO pager;
+    private Pager pager;
     private Database db;
     
     @BeforeEach
     void setUp() throws Exception {
-        String dbFile = tempDir.resolve("db_integration.db").toString();
-        pager = new PageIO(dbFile, 4096);
+        pager = TestPagers.open(tempDir, "db_integration.db");
         db = new Database(pager);
     }
     
@@ -91,10 +91,9 @@ public class DatabaseIntegrationTest {
         db.getTable("persistent").insert(List.of(row));
         
         // Close and reopen
-        String dbFile = tempDir.resolve("db_integration.db").toString();
         pager.close();
         
-        pager = new PageIO(dbFile, 4096);
+        pager = TestPagers.open(tempDir, "db_integration.db");
         db = new Database(pager);
         
         // Verify table and data exist

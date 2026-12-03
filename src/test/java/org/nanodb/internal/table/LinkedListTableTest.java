@@ -1,19 +1,28 @@
 package org.nanodb.internal.table;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
-import org.nanodb.internal.exception.MissingWhereConditionException;
-import org.nanodb.internal.pager.v1.SimpleMapPager;
+import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
-import org.nanodb.internal.primitives.DataType;
+import org.nanodb.internal.exception.MissingWhereConditionException;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
+import org.nanodb.internal.primitives.VarCharType;
 import org.nanodb.internal.table.v1.LinkedListTable;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
-import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for LinkedListTable that exercise the underlying LinkedListNode logic
@@ -22,40 +31,25 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class LinkedListTableTest {
 
-    private StructType createSingleIntSchema() {
-        List<Pair<String, DataType<?>>> fields = new ArrayList<>();
-        fields.add(new Pair<>("v", new Int32Type()));
-        return new StructType(fields);
+    @TempDir
+    Path dir;
+
+    private Pager open(String name) throws IOException {
+        return TestPagers.open(dir, name);
     }
 
-    @Test
-    public void selectThrowsOnNullCondition() {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-
-        assertThrows(MissingWhereConditionException.class,
-            () -> table.select(null, 10));
+    private StructType singleIntSchema() {
+        return new StructType(List.of(new Pair<>("v", new Int32Type())));
     }
 
-    @Test
-    public void deleteThrowsOnNullCondition() {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-
-        assertThrows(MissingWhereConditionException.class,
-            () -> table.delete(null, 10));
-    }
-
-    @Test
-    public void updateThrowsOnNullCondition() {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-
-        assertThrows(MissingWhereConditionException.class,
-            () -> table.update(null, row -> row, 10));
+    /**
+     * Row size is 1004 bytes, so a 4096-byte page holds 4 rows; 20+ rows force
+     * multiple nodes without needing tiny pages.
+     */
+    private StructType paddedSchema() {
+        return new StructType(List.of(
+                new Pair<>("v", new Int32Type()),
+                new Pair<>("pad", new VarCharType(1000))));
     }
 
     private Map<String, Object> row(int v) {
@@ -64,138 +58,161 @@ public class LinkedListTableTest {
         return m;
     }
 
-        @Test
-    public void selectFromEmptyTable() throws MissingWhereConditionException{
-        SimpleMapPager pager = new SimpleMapPager(24);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-        // No inserts - table is empty
-        // The while loop condition (node.getRecords()) returns empty list
-        List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
-        assertEquals(0, results.size());  // Loop ran 0 times
-    }
-
-    // ONE iteration - Single row, loop executes once
-    @Test
-    public void selectSingleRow() throws MissingWhereConditionException {
-        SimpleMapPager pager = new SimpleMapPager(24);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-        table.insert(List.of(row(42)));  // Insert 1 row
-        
-        List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
-        assertEquals(1, results.size());  // Inner loop ran 1 time
+    private Map<String, Object> paddedRow(int v) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("v", v);
+        m.put("pad", "x");
+        return m;
     }
 
     @Test
-    public void insertCreatesSecondNodeAndTraversalUsesGetNext() throws MissingWhereConditionException {
-        // Use a very small chunk size so each node can hold only a few rows.
-        SimpleMapPager pager = new SimpleMapPager(24);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
+    public void selectThrowsOnNullCondition() throws Exception {
+        try (Pager pager = open("select-null.db")) {
+            LinkedListTable table = new LinkedListTable(pager, singleIntSchema());
 
-        // Insert many rows so that:
-        // - The initial node fills up in the first while-loop
-        // - The tail while-loop (with createNewNode) must run multiple times
-        List<Map<String, Object>> values = new ArrayList<>();
-        for (int i = 0; i < 100; i++) {
-            values.add(row(i));
-        }
-
-        table.insert(values);
-
-        // Selecting with a large limit forces traversal across all nodes,
-        // exercising getNext() and the inserted rows from tail nodes.
-        List<Map<String, Object>> selected =
-                table.select(Condition.TRUE, Integer.MAX_VALUE);
-
-        assertEquals(100, selected.size());
-        for (int i = 0; i < 100; i++) {
-            assertEquals(i, selected.get(i).get("v"));
-        }
-    }
-
-     @Test
-    public void clearDeletesAllNodes() throws MissingWhereConditionException {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-
-        // Populate with some data (creating at least one node with rows).
-        List<Map<String, Object>> values = new ArrayList<>();
-        for (int i = 0; i < 10; i++) {
-            values.add(row(i));
-        }
-        table.insert(values);
-
-        // Now clear the table; this should walk through nodes using getNext()
-        // and invoke deleteNode() on each. It should not throw.
-        table.clear();
-
-        // The table must still be usable afterwards: the root page is its location.
-        assertEquals(0, table.select(Condition.TRUE, 100).size());
-
-        table.insert(List.of(row(7)));
-        List<Map<String, Object>> afterClear = table.select(Condition.TRUE, 100);
-        assertEquals(1, afterClear.size());
-        assertEquals(7, afterClear.get(0).get("v"));
-    }
-
-    @Test
-    public void deleteAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws MissingWhereConditionException {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
-
-        List<Map<String, Object>> values = new ArrayList<>();
-        for (int i = 0; i < 20; i++) {
-            values.add(row(i));
-        }
-        table.insert(values);
-
-        // Delete all rows where v < 10; this will cause each node
-        // to rewrite its contents (updateNode) and traverse to next (getNext).
-        Condition vLessThanTen = new Condition.Comparison("v", ComparisonOperation.LESS_THAN, 10);
-
-        int deleted = table.delete(vLessThanTen, Integer.MAX_VALUE);
-        assertEquals(10, deleted);
-
-        List<Map<String, Object>> remaining =
-                table.select(Condition.TRUE, Integer.MAX_VALUE);
-        assertEquals(10, remaining.size());
-        for (Map<String, Object> r : remaining) {
-            int v = (Integer) r.get("v");
-            assertTrue(v >= 10, "Only v >= 10 should remain");
+            assertThrows(MissingWhereConditionException.class,
+                    () -> table.select(null, 10));
         }
     }
 
     @Test
-    public void updateAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws MissingWhereConditionException {
-        SimpleMapPager pager = new SimpleMapPager(64);
-        StructType schema = createSingleIntSchema();
-        LinkedListTable table = new LinkedListTable(pager, schema);
+    public void deleteThrowsOnNullCondition() throws Exception {
+        try (Pager pager = open("delete-null.db")) {
+            LinkedListTable table = new LinkedListTable(pager, singleIntSchema());
 
-        List<Map<String, Object>> values = new ArrayList<>();
-        for (int i = 0; i < 20; i++) {
-            values.add(row(i));
+            assertThrows(MissingWhereConditionException.class,
+                    () -> table.delete(null, 10));
         }
-        table.insert(values);
+    }
 
-        Condition trueCond = Condition.TRUE;
+    @Test
+    public void updateThrowsOnNullCondition() throws Exception {
+        try (Pager pager = open("update-null.db")) {
+            LinkedListTable table = new LinkedListTable(pager, singleIntSchema());
 
-        int updated = table.update(trueCond, row -> {
-            int v = (Integer) row.get("v");
-            row.put("v", v + 1000);
-            return row;
-        }, Integer.MAX_VALUE);
+            assertThrows(MissingWhereConditionException.class,
+                    () -> table.update(null, row -> row, 10));
+        }
+    }
 
-        assertEquals(20, updated);
+    @Test
+    public void selectFromEmptyTable() throws Exception {
+        try (Pager pager = open("empty.db")) {
+            LinkedListTable table = new LinkedListTable(pager, singleIntSchema());
 
-        List<Map<String, Object>> rows =
-                table.select(Condition.TRUE, Integer.MAX_VALUE);
-        assertEquals(20, rows.size());
-        for (int i = 0; i < 20; i++) {
-            assertEquals(i + 1000, rows.get(i).get("v"));
+            List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
+
+            assertEquals(0, results.size());
+        }
+    }
+
+    @Test
+    public void selectSingleRow() throws Exception {
+        try (Pager pager = open("single.db")) {
+            LinkedListTable table = new LinkedListTable(pager, singleIntSchema());
+            table.insert(List.of(row(42)));
+
+            List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
+
+            assertEquals(1, results.size());
+        }
+    }
+
+    @Test
+    public void insertCreatesSecondNodeAndTraversalUsesGetNext() throws Exception {
+        try (Pager pager = open("multi-insert.db")) {
+            LinkedListTable table = new LinkedListTable(pager, paddedSchema());
+
+            List<Map<String, Object>> values = new ArrayList<>();
+            for (int i = 0; i < 100; i++) {
+                values.add(paddedRow(i));
+            }
+
+            table.insert(values);
+
+            List<Map<String, Object>> selected =
+                    table.select(Condition.TRUE, Integer.MAX_VALUE);
+
+            assertEquals(100, selected.size());
+            for (int i = 0; i < 100; i++) {
+                assertEquals(i, selected.get(i).get("v"));
+            }
+        }
+    }
+
+    @Test
+    public void clearDeletesAllNodes() throws Exception {
+        try (Pager pager = open("clear.db")) {
+            LinkedListTable table = new LinkedListTable(pager, paddedSchema());
+
+            List<Map<String, Object>> values = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                values.add(paddedRow(i));
+            }
+            table.insert(values);
+
+            table.clear();
+
+            assertEquals(0, table.select(Condition.TRUE, 100).size());
+
+            table.insert(List.of(paddedRow(7)));
+            List<Map<String, Object>> afterClear = table.select(Condition.TRUE, 100);
+            assertEquals(1, afterClear.size());
+            assertEquals(7, afterClear.get(0).get("v"));
+        }
+    }
+
+    @Test
+    public void deleteAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws Exception {
+        try (Pager pager = open("multi-delete.db")) {
+            LinkedListTable table = new LinkedListTable(pager, paddedSchema());
+
+            List<Map<String, Object>> values = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                values.add(paddedRow(i));
+            }
+            table.insert(values);
+
+            Condition vLessThanTen = new Condition.Comparison("v", ComparisonOperation.LESS_THAN, 10);
+
+            int deleted = table.delete(vLessThanTen, Integer.MAX_VALUE);
+            assertEquals(10, deleted);
+
+            List<Map<String, Object>> remaining =
+                    table.select(Condition.TRUE, Integer.MAX_VALUE);
+            assertEquals(10, remaining.size());
+            for (Map<String, Object> r : remaining) {
+                int v = (Integer) r.get("v");
+                assertTrue(v >= 10, "Only v >= 10 should remain");
+            }
+        }
+    }
+
+    @Test
+    public void updateAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws Exception {
+        try (Pager pager = open("multi-update.db")) {
+            LinkedListTable table = new LinkedListTable(pager, paddedSchema());
+
+            List<Map<String, Object>> values = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                values.add(paddedRow(i));
+            }
+            table.insert(values);
+
+            int updated = table.update(Condition.TRUE, row -> {
+                int v = (Integer) row.get("v");
+                row.put("v", v + 1000);
+                return row;
+            }, Integer.MAX_VALUE);
+
+            assertEquals(20, updated);
+
+            List<Map<String, Object>> rows =
+                    table.select(Condition.TRUE, Integer.MAX_VALUE);
+            assertEquals(20, rows.size());
+            for (int i = 0; i < 20; i++) {
+                assertEquals(i + 1000, rows.get(i).get("v"));
+            }
         }
     }
 }

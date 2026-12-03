@@ -5,7 +5,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.table.v1.LinkedListTable;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.condition.*;
-import org.nanodb.internal.pager.v1.FilePager;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.testutil.TestPagers;
 import org.nanodb.utils.Pair;
 
 import java.nio.file.Path;
@@ -23,13 +24,12 @@ public class StorageIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FilePager pager;
+    private Pager pager;
     private StructType schema;
     
     @BeforeEach
     void setUp() throws Exception {
-        String dbFile = tempDir.resolve("integration_test.db").toString();
-        pager = new FilePager(dbFile, 4096, 1000);
+        pager = TestPagers.open(tempDir, "integration_test.db");
         
         // Create a simple schema
         List<Pair<String, DataType<?>>> fields = Arrays.asList(
