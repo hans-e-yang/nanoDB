@@ -60,6 +60,7 @@ public class BPlusTreeTable extends InternalTable {
     }
 
 
+
     @Override
     public StructType getSchema() { return schema; }
 

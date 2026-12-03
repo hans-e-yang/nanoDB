@@ -87,5 +87,4 @@ public final class StructType implements DataType<Map<String, Object>> {
         }
         return size;
     }
-
 }

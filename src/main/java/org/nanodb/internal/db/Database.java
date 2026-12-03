@@ -2,12 +2,12 @@ package org.nanodb.internal.db;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.internal.table.InternalTable;
 import org.nanodb.utils.serializer.DataTypeSerializer;
-import org.nanodb.internal.tableFactory.TableFactory;
 import org.nanodb.utils.Pair;
 
 import java.util.*;
@@ -33,9 +33,9 @@ public class Database extends Db {
         tableDefinitionType = new StructType(fields);
     }
 
-    public Database(TableFactory factory) {
-        super(factory);
-        this.metadata = factory.getInitial(tableDefinitionType);
+    public Database(Pager pager) {
+        super(new TableFactory(pager));
+        this.metadata = this.tableFactory.getInitial(tableDefinitionType);
         List<Map<String, Object>> tables;
         try {
             tables = this.metadata.selectAll();

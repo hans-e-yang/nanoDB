@@ -2,12 +2,12 @@ package org.nanodb.orm;
 
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.pager.v1.Pager;
+import org.nanodb.internal.db.TableFactory;
+import org.nanodb.internal.exception.NanoDBException;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
-import org.nanodb.internal.tableFactory.LinkedListTableFactory;
-import org.nanodb.internal.tableFactory.TableFactory;
 import org.nanodb.orm.annotations.Ignore;
 import org.nanodb.orm.internal.ClassToDataType;
 
@@ -20,19 +20,16 @@ public class NanoDb implements AutoCloseable {
 
     // Default settings of this DB
     private static final int CHUNK_SIZE = 4096; // 4Kib chunks
-    private static final int MAX_CHUNKS = 4096;
 
     private Pager pager;
-    private TableFactory tableFactory;
     private Db db;
 
     // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
         // pager etcetc here.
-        pager = new FilePager(filename, CHUNK_SIZE, MAX_CHUNKS);
+        pager = new PageIO(filename, CHUNK_SIZE);
         try {
-            tableFactory = new LinkedListTableFactory(pager);
-            db = new Database(tableFactory);
+            db = new Database(pager);
 
             // If db not initialized, initialize db?
             Class<? extends NanoDb> dbClass = this.getClass();
@@ -79,7 +76,7 @@ public class NanoDb implements AutoCloseable {
             // Close the pager to release file handles if an exception occurs during setup
             try {
                 pager.close();
-            } catch (IOException ignored) {
+            } catch (NanoDBException ignored) {
                 // Suppress any exception during cleanup
             }
             throw e;

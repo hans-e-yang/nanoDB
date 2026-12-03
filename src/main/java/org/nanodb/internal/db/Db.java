@@ -2,8 +2,6 @@ package org.nanodb.internal.db;
 
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
-import org.nanodb.utils.Table;
-import org.nanodb.internal.tableFactory.TableFactory;
 
 import java.util.List;
 
