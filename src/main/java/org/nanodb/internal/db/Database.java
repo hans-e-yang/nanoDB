@@ -22,6 +22,7 @@ public class Database extends Db {
     private static final String NAME_FIELD = "n";
     private static final String PTR_FIELD = "p";
     private static final String DEFINITION_FIELD = "d";
+    private static final String DEFAULT_ID_NAME = "rowId";
 
     private static final StructType tableDefinitionType;
     static {
@@ -35,7 +36,8 @@ public class Database extends Db {
 
     public Database(Pager pager) {
         super(new TableFactory(pager));
-        this.metadata = this.tableFactory.getInitial(tableDefinitionType);
+        this.metadata = this.tableFactory.getOrCreateInitial(tableDefinitionType, NAME_FIELD);
+
         List<Map<String, Object>> tables;
         try {
             tables = this.metadata.selectAll();
@@ -60,13 +62,21 @@ public class Database extends Db {
     @Override
     public boolean createTable(String tableName, StructType schema) {
         if (tables.containsKey(tableName)) return false;
-        InternalTable newTable = this.tableFactory.createNew(schema);
+
+        // Every table gets a generated row id as its B+tree key, so the stored
+        // schema must include it too; otherwise reopening resolves the wrong
+        // key column.
+        var fields = new ArrayList<>(schema.getFields());
+        fields.addFirst(new Pair<String, DataType<?>>(DEFAULT_ID_NAME, Int32Type.instance));
+        var storedSchema = new StructType(fields);
+
+        InternalTable newTable = this.tableFactory.createNew(storedSchema, DEFAULT_ID_NAME);
 
         // Write to metadata
         Map<String, Object> tableDefinition = new HashMap<>(Map.of(
             NAME_FIELD, tableName,
             PTR_FIELD, newTable.getInitialId(),
-            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema)
+            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(storedSchema)
         ));
         metadata.insert(tableDefinition);
 

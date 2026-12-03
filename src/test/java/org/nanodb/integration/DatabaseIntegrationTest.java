@@ -3,8 +3,7 @@ package org.nanodb.integration;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.db.Database;
-import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.tableFactory.LinkedListTableFactory;
+import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.*;
 import org.nanodb.utils.Pair;
 
@@ -23,15 +22,14 @@ public class DatabaseIntegrationTest {
     @TempDir
     Path tempDir;
     
-    private FilePager pager;
+    private PageIO pager;
     private Database db;
     
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("db_integration.db").toString();
-        pager = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-        db = new Database(factory);
+        pager = new PageIO(dbFile, 4096);
+        db = new Database(pager);
     }
     
     @AfterEach
@@ -96,9 +94,8 @@ public class DatabaseIntegrationTest {
         String dbFile = tempDir.resolve("db_integration.db").toString();
         pager.close();
         
-        pager = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-        db = new Database(factory);
+        pager = new PageIO(dbFile, 4096);
+        db = new Database(pager);
         
         // Verify table and data exist
         assertTrue(db.tableExists("persistent"));

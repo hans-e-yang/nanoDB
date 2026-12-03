@@ -7,8 +7,7 @@ import org.nanodb.cli.executor.Executor;
 import org.nanodb.cli.executor.ExecuteResult;
 import org.nanodb.cli.statement.Statement;
 import org.nanodb.internal.db.Database;
-import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.tableFactory.LinkedListTableFactory;
+import org.nanodb.internal.pager.v2.io.PageIO;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -26,7 +25,7 @@ public class FrontendBackendIntegrationTest {
     @TempDir
     Path tempDir;
 
-    private FilePager pager;
+    private PageIO pager;
     private Database db;
     private ByteArrayOutputStream outputStream;
     private PrintStream originalOut;
@@ -34,9 +33,8 @@ public class FrontendBackendIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         String dbFile = tempDir.resolve("frontend_test.db").toString();
-        pager = new FilePager(dbFile, 4096, 1000);
-        LinkedListTableFactory factory = new LinkedListTableFactory(pager);
-        db = new Database(factory);
+        pager = new PageIO(dbFile, 4096);
+        db = new Database(pager);
 
         outputStream = new ByteArrayOutputStream();
         originalOut = System.out;

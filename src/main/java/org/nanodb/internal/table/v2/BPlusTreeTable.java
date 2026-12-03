@@ -48,15 +48,24 @@ public class BPlusTreeTable extends InternalTable {
      */
     public static BPlusTreeTable create(Pager pager, StructType schema, String key) {
         var newPage = pager.createPage();
-        var header = new BPlusTreeHeader(newPage);
+        return createAt(pager, schema, key, newPage.getId());
+    }
 
+    /**
+     * Creates a B+tree whose header is fixed at {@code headerPageId}. The
+     * database uses this for its metadata table, which lives at the pager's
+     * initial page.
+     */
+    public static BPlusTreeTable createAt(Pager pager, StructType schema, String key, int headerPageId) {
+        var header = new BPlusTreeHeader(pager.readPage(headerPageId));
         var rootPage = pager.createPage();
+
         header.writeRootId(rootPage.getId());
         header.writeKeyColumn(key);
 
         var root = new InternalNode(rootPage, schema, key);
         root.initialize();
-        return new BPlusTreeTable(pager, schema, newPage.getId());
+        return new BPlusTreeTable(pager, schema, headerPageId);
     }
 
 

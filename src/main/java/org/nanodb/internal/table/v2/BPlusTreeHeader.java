@@ -15,6 +15,14 @@ public class BPlusTreeHeader {
         this.page = page;
     }
 
+    /**
+     * True when this page already holds a table header. A zero root id means
+     * the page is still zero-filled, because page ids are always positive.
+     */
+    public boolean isInitialized() {
+        return readRootId() != 0;
+    }
+
     public int readRootId() {
         return page.read(Int32Type.instance, ROOT_PAGE_OFFSET);
     }
