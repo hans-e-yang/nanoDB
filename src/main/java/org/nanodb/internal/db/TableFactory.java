@@ -3,8 +3,8 @@ package org.nanodb.internal.db;
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
-import org.nanodb.internal.table.v2.BPlusTreeHeader;
-import org.nanodb.internal.table.v2.BPlusTreeTable;
+import org.nanodb.internal.table.BPlusTreeTable.BPlusTreeHeader;
+import org.nanodb.internal.table.BPlusTreeTable.BPlusTreeTable;
 
 public class TableFactory {
     protected Pager pager;
