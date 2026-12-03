@@ -30,6 +30,7 @@ public final class ConditionEvaluator {
             case Condition.Comparison comparison -> compare(comparison, row);
             case Condition.And and -> evaluate(and.left(), row) && evaluate(and.right(), row);
             case Condition.Or or -> evaluate(or.left(), row) || evaluate(or.right(), row);
+            case Condition.Not not -> !evaluate(not.condition(), row);
         };
     }
 
