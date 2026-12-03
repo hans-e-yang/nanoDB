@@ -1,4 +1,4 @@
-package org.nanodb.internal.condition.visitor;
+package org.nanodb.internal.condition;
 
 import org.nanodb.internal.exception.NanoDBException;
 

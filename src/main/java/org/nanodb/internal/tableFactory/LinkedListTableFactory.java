@@ -3,7 +3,7 @@ package org.nanodb.internal.tableFactory;
 import org.nanodb.internal.pager.v1.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
-import org.nanodb.internal.table.LinkedListTable;
+import org.nanodb.internal.table.v1.LinkedListTable;
 import org.nanodb.utils.Table;
 
 public class LinkedListTableFactory extends TableFactory{

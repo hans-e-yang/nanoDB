@@ -1,12 +1,10 @@
-package org.nanodb.internal.pager;
+package org.nanodb.internal.pager.v1;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.nanodb.internal.pager.exceptions.PageDataTooLargeException;
 import org.nanodb.internal.pager.exceptions.PagePositionOutOfBoundsException;
-import org.nanodb.internal.pager.v1.Pager;
-import org.nanodb.internal.pager.v1.Page;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.primitives.Int32Type;
 

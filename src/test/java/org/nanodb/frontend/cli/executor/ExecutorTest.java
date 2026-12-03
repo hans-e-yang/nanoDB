@@ -8,8 +8,8 @@ import org.nanodb.cli.statement.Statement;
 import org.nanodb.cli.statement.StatementType;
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.pager.v1.FilePager;
-import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
+import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.primitives.*;
@@ -324,7 +324,7 @@ public class ExecutorTest {
 
 			statement.type = StatementType.SELECT;
 			statement.tableName = "test";
-			statement.whereCondition = new ComparisonCondition("id", ComparisonOperation.EQUAL, "1");
+			statement.whereCondition = new Condition.Comparison("id", ComparisonOperation.EQUAL, "1");
 
 			assertEquals(ExecuteResult.SUCCESS, Executor.execute(statement, db));
 			assertTrue(outputStream.toString().contains("Alice"));
@@ -356,7 +356,7 @@ public class ExecutorTest {
 
 			statement.type = StatementType.SELECT;
 			statement.tableName = "test";
-			statement.whereCondition = new ComparisonCondition("date", ComparisonOperation.GREATER_THAN, "2020-01-01");
+			statement.whereCondition = new Condition.Comparison("date", ComparisonOperation.GREATER_THAN, "2020-01-01");
 
 			assertEquals(ExecuteResult.SUCCESS, Executor.execute(statement, db));
 			assertTrue(outputStream.toString().contains("New"));
@@ -400,7 +400,7 @@ public class ExecutorTest {
 			statement.type = StatementType.UPDATE;
 			statement.tableName = "test";
 			statement.setValues.put("name", "New");
-			statement.whereCondition = new ComparisonCondition("id", ComparisonOperation.EQUAL, "1");
+			statement.whereCondition = new Condition.Comparison("id", ComparisonOperation.EQUAL, "1");
 
 			assertEquals(ExecuteResult.SUCCESS, Executor.execute(statement, db));
 			assertEquals("New", db.getTable("test").selectAll().get(0).get("name"));
@@ -433,7 +433,7 @@ public class ExecutorTest {
 			statement.type = StatementType.UPDATE;
 			statement.tableName = "test";
 			statement.setValues.put("date", "2025-12-25");
-			statement.whereCondition = new ComparisonCondition("id", ComparisonOperation.EQUAL, "1");
+			statement.whereCondition = new Condition.Comparison("id", ComparisonOperation.EQUAL, "1");
 
 			assertEquals(ExecuteResult.SUCCESS, Executor.execute(statement, db));
 			assertTrue(db.getTable("test").selectAll().get(0).get("date") instanceof Date);
@@ -491,7 +491,7 @@ public class ExecutorTest {
 
 			statement.type = StatementType.DELETE;
 			statement.tableName = "test";
-			statement.whereCondition = new ComparisonCondition("id", ComparisonOperation.EQUAL, "1");
+			statement.whereCondition = new Condition.Comparison("id", ComparisonOperation.EQUAL, "1");
 
 			assertEquals(ExecuteResult.SUCCESS, Executor.execute(statement, db));
 			assertEquals(1, db.getTable("test").selectAll().size());

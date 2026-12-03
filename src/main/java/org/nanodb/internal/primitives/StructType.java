@@ -6,8 +6,9 @@ import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
-public class StructType implements DataType<Map<String, Object>> {
+public final class StructType implements DataType<Map<String, Object>> {
     private final List<Pair<String, DataType<?>>> fields;
 
     /**
@@ -26,6 +27,22 @@ public class StructType implements DataType<Map<String, Object>> {
      */
     public List<Pair<String, DataType<?>>> getFields() {
         return fields;
+    }
+
+    public Optional<DataType<?>> getFieldType(String name) {
+        return fields.stream()
+            .filter(f -> f.getKey().equals(name))
+            .findFirst()
+            .map(f -> f.getValue());
+    }
+
+    public Optional<Integer> getFieldOffset(String name) {
+        int offset = 0;
+        for (var field : fields) {
+            if (field.getKey().equals(name)) return Optional.of(offset);
+            offset += field.getValue().byteSize();
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -71,6 +88,4 @@ public class StructType implements DataType<Map<String, Object>> {
         return size;
     }
 
-    @Override
-    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }

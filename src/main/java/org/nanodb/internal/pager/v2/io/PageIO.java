@@ -53,6 +53,10 @@ public class PageIO implements Pager {
 
     private int pageSize;
 
+    public PageIO(String filePath) throws IOException {
+        this(filePath, 4096);
+    }
+
     public PageIO(String filePath, int pageSize) throws IOException {
         FileChannel openedFile = null;
         WalWriter openedWal = null;

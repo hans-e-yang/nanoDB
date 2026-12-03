@@ -2,7 +2,7 @@ package org.nanodb.internal.primitives;
 
 import java.nio.ByteBuffer;
 
-public class BooleanType implements DataType<Boolean> {
+public final class BooleanType implements DataType<Boolean> {
     @Override
     public Boolean fromBytes(ByteBuffer bytes, int offset) {
         return bytes.get(offset) == 1;
@@ -17,7 +17,4 @@ public class BooleanType implements DataType<Boolean> {
     public int byteSize() {
         return 1;
     }
-
-    @Override
-    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }
