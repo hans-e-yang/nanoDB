@@ -119,7 +119,7 @@ public class Main {
     private static void printHelp() {
         System.out.println("Available commands:");
         System.out.println("  CREATE TABLE <name> (<column> <type>, ...)");
-        System.out.println("    Types: int, varchar(<size>), bytes(<size>)");
+        System.out.println("    Types: int, varchar(<size>), date");
         System.out.println("  DROP TABLE <name>");
         System.out.println("  INSERT INTO <table> (<columns>) VALUES (<values>)");
         System.out.println("  SELECT <columns|*> FROM <table> [WHERE <condition>] [LIMIT <n>]");

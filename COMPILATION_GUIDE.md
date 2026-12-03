@@ -44,9 +44,12 @@ nanoDB/
 ├── target/                    # Build output directory (generated)
 │   ├── classes/               # Compiled .class files
 │   ├── test-classes/          # Compiled test .class files
-│   └── nanodb-cli.jar         # Executable JAR file (after build)
+│   ├── nanodb-cli.jar         # Executable CLI JAR (after build)
+│   └── nanodb-orm-lib.jar     # ORM library JAR (after build)
 ├── README.md
+├── ARCHITECTURE.md
 ├── CLI_USER_GUIDE.md
+├── ORM_USER_GUIDE.md
 └── COMPILATION_GUIDE.md       # This file
 ```
 
@@ -69,7 +72,6 @@ mvn clean package
 3. Compiles test source code
 4. Runs all unit tests
 5. Creates JAR files:
-   - `target/nanodb-1.0-SNAPSHOT.jar` (basic JAR)
    - `target/nanodb-cli.jar` (CLI executable with dependencies)
    - `target/nanodb-orm-lib.jar` (ORM library with dependencies)
 
@@ -154,8 +156,7 @@ Maven executes the following phases in order when you run `mvn clean package`:
 | **compile** | Compiles main source code (`src/main/java/`) |
 | **test-compile** | Compiles test source code (`src/test/java/`) |
 | **test** | Runs unit tests using JUnit 5 |
-| **package** | Creates JAR files |
-| **assembly** | Creates fat JAR with dependencies |
+| **package** | Builds the CLI and ORM fat JARs via `assembly:single` |
 
 ---
 
@@ -171,7 +172,7 @@ The build is configured in `pom.xml` with the following key settings:
 ### JAR Plugin Configuration
 - **Main Class**: `org.nanodb.Main`
 - **Plugin**: maven-jar-plugin 3.3.0
-- Creates basic JAR with manifest
+- Supplies the executable manifest; the two distribution JARs are built by the assembly plugin
 
 ### Assembly Plugin Configuration
 - **Main Class**: `org.nanodb.Main`
@@ -367,7 +368,6 @@ target/
 ├── classes/                           # Compiled main classes
 │   └── org/nanodb/                    # Package structure
 ├── test-classes/                      # Compiled test classes
-├── nanodb-1.0-SNAPSHOT.jar            # Basic JAR (without dependencies)
 ├── nanodb-cli.jar                     # CLI executable JAR (with dependencies) ★
 ├── nanodb-orm-lib.jar                 # ORM library JAR (with dependencies)
 ├── maven-archiver/                    # Maven metadata

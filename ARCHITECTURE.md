@@ -1,21 +1,21 @@
 # NanoDB Architecture
 
-NanoDB is a database implementation in Java. Rows are plain Java `Map<String, Object>` values in the backend, and the ORM layers typed Java objects on top. This document explains how the four main pieces fit together:
+NanoDB is an embedded database written in Java: the backend runs in the same JVM as the application, and rows are plain Java `Map<String, Object>` values. The CLI and ORM are the two shipped interfaces; both are built on the direct Java API. This document explains how the four main pieces fit together:
 
 | Layer | Responsibility | Key classes |
 |---|---|---|
-| **Pager** | Turn a file into crash-safe, fixed-size pages | `PageIO`, `Page`, `PageAllocator`, `Transaction`, `WalWriter`, `DoubleWrite`, `SyncService`, `RecoveryService` |
+| **Pager** | Fixed-size pages, differential WAL, doublewrite, crash recovery | `PageIO`, `Page`, `PageAllocator`, `Transaction`, `WalWriter`, `DoubleWrite`, `SyncService`, `RecoveryService` |
 | **B+Tree** | Store rows in key order and answer range queries | `BPlusTreeTable`, `BTreeCursor`, `LeafNode`, `InternalNode`, `Ranges`, `Range` |
 | **DB** | Catalog tables, open/drop them, expose transactions | `Database`, `Db`, `TableFactory`, `TableDefinition`, `TableKind` |
 | **ORM** | Map Java classes to tables and rows | `NanoDb`, `Table<T>`, `ClassToDataType`, `ClassMapSerializer` |
 
-The CLI (`Main`, `StatementParser`, `Executor`) and the ORM are two frontends over the same `Db` API.
+The CLI (`Main`, `StatementParser`, `Executor`) and the ORM are the two shipped frontends. Both sit over the embedded Java API (`Db`/`Database` plus `InternalTable`), which applications can also use directly.
 
 ```text
-CLI (Main/Executor) ─┐
-                     ├──> Db / Database ──> InternalTable ──> Pager (PageIO) ──> .db + .wal + .dblwr
-ORM (NanoDb) ────────┘                       ├─ BPlusTreeTable
-                                             └─ HeapTable
+CLI (Main/Executor) ──────────┐
+Embedded (Db/InternalTable) ──┼──> Db / Database ──> InternalTable ──> Pager (PageIO) ──> .db + .wal + .dblwr
+ORM (NanoDb) ─────────────────┘                       ├─ BPlusTreeTable
+                                                      └─ HeapTable
 ```
 
 ---
@@ -95,9 +95,11 @@ TODO: Tables and `Database` call `pager.begin()` around every public operation, 
 
 `readPage(id)` checks, in order: the active transaction's pending pages, the cache, the file, then a zero-filled virtual page for ids past the end of the file. Virtual pages only become durable on `sync()`.
 
-### 1.6 Write-ahead log
+### 1.6 Differential write-ahead log
 
-`WalWriter` appends one record per transaction. A record is:
+`WalWriter` appends one record per transaction. The log is **differential**: it stores only the byte ranges that changed, not a full page image. A transaction that updates one 4-byte counter writes one small diff; a transaction that creates a page stores only the ranges touched by that page's writes. This keeps the WAL compact while still allowing exact redo.
+
+A record is:
 
 ```text
 u32 pagesCount
