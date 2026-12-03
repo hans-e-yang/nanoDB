@@ -1,4 +1,4 @@
-A basic database that supports CRUD operations of Structs in a form of Rows, written in Java.
+A database implementation that supports CRUD operations of fixed sized rows, written in Java.
 
 ## Quick Start
 
