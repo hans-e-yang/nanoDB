@@ -22,7 +22,12 @@ public abstract class Db {
     // @param tableName the name of the new table
     // @param schema the structure defining the schema of the table
     // @return true if the table is created successfully, false otherwise
-    public abstract boolean createTable(String tableName, StructType schema);
+    public abstract boolean createTable(String tableName, StructType schema, String keyColumn);
+
+    /** Creates a table without a key, i.e. a heap table. */
+    public boolean createTable(String tableName, StructType schema) {
+        return createTable(tableName, schema, null);
+    }
     // Drops an existing table from the database.
     //
     // @param tableName the name of the table to drop

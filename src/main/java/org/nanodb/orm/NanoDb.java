@@ -9,6 +9,7 @@ import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
 import org.nanodb.orm.annotations.Ignore;
+import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.orm.internal.ClassToDataType;
 
 import java.io.IOException;
@@ -55,11 +56,12 @@ public class NanoDb implements AutoCloseable {
                 Class<?> tableType = (Class<?>)type.getActualTypeArguments()[0];
                 if (!BaseModel.class.isAssignableFrom(tableType)) throw new UnsupportedOperationException("Table type must inherit from BaseModel");
                 StructType dataType = ClassToDataType.getDataType((Class<? extends BaseModel>)tableType);
+                var keyColumn = ClassToDataType.getPrimaryKey((Class<? extends BaseModel>)tableType);
 
                 // DROP TABLE IF SCHEMA IS DIFFERENT
                 if (db.tableExists(tableName) && !DataTypeComparer.compare(dataType, db.getTableSchema(tableName))) db.dropTable(tableName);
 
-                if (!db.tableExists(tableName)) db.createTable(field.getName(), dataType);
+                if (!db.tableExists(tableName)) db.createTable(tableName, dataType, keyColumn.orElse(null));
 
                 // Get the tables, and push to the Table<T> wrappers, to check the individual fields
                 field.setAccessible(true);

@@ -22,14 +22,15 @@ public class Database extends Db {
     private static final String NAME_FIELD = "n";
     private static final String PTR_FIELD = "p";
     private static final String DEFINITION_FIELD = "d";
-    private static final String DEFAULT_ID_NAME = "rowId";
+    private static final String KIND_FIELD = "t";
 
     private static final StructType tableDefinitionType;
     static {
         List<Pair<String, DataType<?>>> fields = new ArrayList<>(List.of(
                 new Pair<>(NAME_FIELD, new VarCharType(MAXIMUM_TABLE_NAME_LENGTH)),
                 new Pair<>(PTR_FIELD, new Int32Type()),
-                new Pair<>(DEFINITION_FIELD, new BytesType(MAXIMUM_TABLE_DEFINITION_LENGTH))
+                new Pair<>(DEFINITION_FIELD, new BytesType(MAXIMUM_TABLE_DEFINITION_LENGTH)),
+                new Pair<>(KIND_FIELD, new Int32Type())
         ));
         tableDefinitionType = new StructType(fields);
     }
@@ -54,29 +55,29 @@ public class Database extends Db {
                 throw new TableFileCorruptedException("Duplicate table names exist!");
             }
 
-            this.tables.put(tableName, this.tableFactory.get(tableBlockId, tableSchema));
+            var kindCode = (Integer) table.get(KIND_FIELD);
+            TableKind kind = TableKind.from(kindCode);
+            this.tables.put(tableName,
+                    this.tableFactory.get(tableBlockId, new TableDefinition(tableSchema, kind)));
         }
 
     }
 
     @Override
-    public boolean createTable(String tableName, StructType schema) {
+    public boolean createTable(String tableName, StructType schema, String keyColumn) {
         if (tables.containsKey(tableName)) return false;
 
-        // Every table gets a generated row id as its B+tree key, so the stored
-        // schema must include it too; otherwise reopening resolves the wrong
-        // key column.
-        var fields = new ArrayList<>(schema.getFields());
-        fields.addFirst(new Pair<String, DataType<?>>(DEFAULT_ID_NAME, Int32Type.instance));
-        var storedSchema = new StructType(fields);
+        TableKind kind = keyColumn == null ? TableKind.HEAP : TableKind.BTREE;
+        TableDefinition definition = new TableDefinition(schema, kind);
+        InternalTable newTable = this.tableFactory.createNew(definition, keyColumn);
 
-        InternalTable newTable = this.tableFactory.createNew(storedSchema, DEFAULT_ID_NAME);
-
-        // Write to metadata
+        // The key itself lives in the B+tree header; the catalog only records
+        // which implementation the table uses.
         Map<String, Object> tableDefinition = new HashMap<>(Map.of(
             NAME_FIELD, tableName,
             PTR_FIELD, newTable.getInitialId(),
-            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(storedSchema)
+            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema),
+            KIND_FIELD, kind.code()
         ));
         metadata.insert(tableDefinition);
 
