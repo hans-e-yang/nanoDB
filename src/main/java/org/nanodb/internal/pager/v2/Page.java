@@ -79,23 +79,6 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return value;
     }
 
-    // Various read operations
-    /**
-     * Reads using the DataType object at an absolute {@code offset}.
-     *
-     * <p>This is not a cursor read: it must neither depend on nor move
-     * {@link #getPosition()}, so the same page can be read repeatedly at fixed
-     * offsets.</p>
-     */
-    public <T> T read(DataType<T> type, int offset) {
-        int size = type.byteSize();
-        if (offset < 0 || offset + size > buffer.limit()) {
-            throw new IllegalArgumentException("Reading " + size + " bytes past the end of page " + id);
-        }
-
-        return type.fromBytes(buffer, offset);
-    }
-
     /** Reads one bit using the same little-endian bit order as {@link org.nanodb.utils.Bits}. */
     public boolean readBit(int bitOffset) {
         int byteOffset = bitOffset >>> 3;
@@ -103,58 +86,29 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         return (buffer.get(byteOffset) & mask) != 0;
     }
 
-    public <T> Page write(DataType<T> type, T value, int offset) {
+    public <T> Page write(DataType<T> type, T value) {
         int size = type.byteSize();
         if (buffer.remaining() < size) {
             throw new IllegalArgumentException("Writing " + size + " bytes past the end of page " + id);
         }
 
-        writeBytes(offset, type.toBytes(value));
+        int offset = buffer.position();
+        dirtied(offset, size);
+        type.writeBytes(buffer, offset, value);
+        buffer.position(offset + size);
         return this;
     }
 
-    public <T> Page write(DataType<T> type, T value) {
-        write(type, value, buffer.position());
-        buffer.position(buffer.position() + type.byteSize());
+    public Page writeBytes(byte[] data) {
+        int offset = buffer.position();
+        dirtied(offset, data.length);
+        buffer.put(data);
         return this;
     }
 
     public Page writeBytes(int offset, byte[] data) {
         dirtied(offset, data.length);
         buffer.put(offset, data);
-        return this;
-    }
-
-    /**
-     * Copies {@code length} bytes from {@code srcOffset} to {@code destOffset},
-     * like {@link System#arraycopy}. Overlapping ranges are handled correctly,
-     * so this is safe for shifting a packed array left or right in place.
-     *
-     * <p>Only the destination range is mutated, so the undo image and the WAL
-     * diff cover exactly {@code [destOffset, destOffset + length)}.</p>
-     *
-     * @throws IllegalArgumentException when either range falls outside the page
-     */
-    @Override
-    public Page moveBytes(int srcOffset, int destOffset, int length) {
-        if (length < 0) {
-            throw new IllegalArgumentException("Negative move length: " + length);
-        }
-        if (length == 0) {
-            return this;
-        }
-        if (srcOffset < 0 || srcOffset + length > buffer.limit()) {
-            throw new IllegalArgumentException(
-                    "Moving " + length + " bytes from offset " + srcOffset + " past the end of page " + id);
-        }
-        if (destOffset < 0 || destOffset + length > buffer.limit()) {
-            throw new IllegalArgumentException(
-                    "Moving " + length + " bytes to offset " + destOffset + " past the end of page " + id);
-        }
-
-        dirtied(destOffset, length);
-        System.arraycopy(buffer.array(), buffer.arrayOffset() + srcOffset,
-                buffer.array(), buffer.arrayOffset() + destOffset, length);
         return this;
     }
 

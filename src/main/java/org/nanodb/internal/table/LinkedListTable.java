@@ -1,13 +1,13 @@
-package org.nanodb.internal.table.v1;
+package org.nanodb.internal.table;
 
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.pager.v1.Pager;
 import org.nanodb.internal.pager.v1.Page;
 import org.nanodb.internal.condition.Condition;
-import org.nanodb.internal.condition.ConditionEvaluator;
+import org.nanodb.internal.condition.ConditionVisitor;
+import org.nanodb.internal.condition.visitor.ValueVisitor;
 import org.nanodb.internal.primitives.Int32Type;
 import org.nanodb.internal.primitives.StructType;
-import org.nanodb.internal.table.InternalTable;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -149,7 +149,8 @@ public class LinkedListTable extends InternalTable {
         while (node != null) {
             for (Map<String, Object> row : node.getRecords()) {
                 // compare the row with the condition
-                if (ConditionEvaluator.evaluate(condition, row)) {
+                ConditionVisitor comparer = new ValueVisitor(row);
+                if (condition.accept(comparer)) {
                     results.add(row);
                 }
 
@@ -180,7 +181,8 @@ public class LinkedListTable extends InternalTable {
             // Loop through all the rows
             for (Map<String, Object> row : node.getRecords()) {
                 // compare the row with the condition
-                if (deleted < limit && ConditionEvaluator.evaluate(condition, row)) {
+                ConditionVisitor comparer = new ValueVisitor(row);
+                if (deleted < limit && condition.accept(comparer)) {
                     deleted++;
                 } else {
                     kept.add(row);
@@ -215,7 +217,8 @@ public class LinkedListTable extends InternalTable {
             // Loop through all the rows
             for (Map<String, Object> row : node.getRecords()) {
                 // compare the row with the condition
-                if (updated < limit && ConditionEvaluator.evaluate(condition, row)) {
+                ConditionVisitor comparer = new ValueVisitor(row);
+                if (updated < limit && condition.accept(comparer)) {
                     newRows.add(updateFunction.apply(row));
                     updated++;
                     changed = true;

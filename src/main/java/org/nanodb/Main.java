@@ -26,7 +26,7 @@ public class Main {
 
     public static void main(String[] args) {
         String dbFile = DB_FILE;
-
+        
         // Allow custom database file from command line
         if (args.length > 0) {
             dbFile = args[0];

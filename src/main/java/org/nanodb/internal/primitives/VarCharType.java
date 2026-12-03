@@ -3,7 +3,7 @@ package org.nanodb.internal.primitives;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
-public final class VarCharType implements DataType<String> {
+public class VarCharType implements DataType<String> {
     private final int length;
 
     public VarCharType(int length) {
@@ -49,4 +49,6 @@ public final class VarCharType implements DataType<String> {
         }
     }
 
+    @Override
+    public <T> T accept(DataTypeVisitor<T> visitor) {return visitor.visit(this);}
 }

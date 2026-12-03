@@ -1,7 +1,7 @@
 package org.nanodb.demo;
 
+import org.nanodb.internal.condition.ComparisonCondition;
 import org.nanodb.internal.condition.ComparisonOperation;
-import org.nanodb.internal.condition.Condition;
 import org.nanodb.orm.BaseModel;
 import org.nanodb.orm.NanoDb;
 import org.nanodb.orm.Table;
@@ -50,8 +50,8 @@ public class OrmDemo {
             db.users.insert(new User(1, "Alice"));
             db.users.insert(new User(2, "Bob"));
 
-            Condition.Comparison condition =
-                    new Condition.Comparison("id", ComparisonOperation.EQUAL, 2);
+            ComparisonCondition condition =
+                    new ComparisonCondition("id", ComparisonOperation.EQUAL, 2);
             for (User user : db.users.select(condition)) {
                 System.out.println(user.getId() + " " + user.getName());
             }
