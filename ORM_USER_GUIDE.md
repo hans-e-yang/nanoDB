@@ -7,10 +7,10 @@ NanoDB ORM (Object-Relational Mapping) is a Java library that provides a type-sa
 ## Key Features
 
 - **Type-Safe Database Operations**: Work with strongly-typed Java objects
-- **Automatic Schema Management**: Tables are created and updated automatically based on your model classes
-- **Auto-Migrations**: Schema changes are detected and applied automatically
+- **Automatic Schema Management**: Tables are created from your model classes
+- **Destructive Migrations**: Schema or key changes drop and recreate the table
 - **Reflection-Based Mapping**: Minimal configuration required
-- **Field-Level Control**: Annotations to customize behavior
+- **Field-Level Control**: Annotations for primary keys, ignored fields, and maximum lengths
 
 ---
 
@@ -118,6 +118,32 @@ public class Student extends BaseModel {
 - Must have a public empty (no-argument) constructor
 - Fields should be private with public getters and setters for automatic mapping
 
+### Primary Keys
+
+Mark one field with `@PrimaryKey` to store the table as a B+tree keyed by that column. Without a primary key, the table is stored as a heap.
+
+```java
+import org.nanodb.orm.annotations.PrimaryKey;
+
+public class Student extends BaseModel {
+    @PrimaryKey
+    private int id;
+
+    private String name;
+
+    public Student() {}
+
+    // getters and setters
+}
+```
+
+Rules:
+
+- One primary key per model; composite keys are not supported.
+- The key must be a `Comparable` value (`int`, `String`, `Date`, and so on).
+- An update cannot change the key; delete and reinsert instead.
+- Changing the key annotation on an existing model drops and recreates the table.
+
 ### Supported Field Types
 
 NanoDB ORM supports the following Java types:
@@ -126,7 +152,7 @@ NanoDB ORM supports the following Java types:
 |-----------|---------------|-------|
 | `int` | Int32Type | 32-bit integer |
 | `boolean` | BooleanType | true/false |
-| `String` | VarCharType | Variable-length string (max 255 chars by default) |
+| `String` | VarCharType | Fixed maximum length (64 chars by default) |
 | `byte[]` | BytesType | Binary data |
 | `Date` | DateType | Java Date object |
 | `List<T>` | ArrayType | Lists of supported types |
@@ -311,11 +337,11 @@ for (Student s : allStudents) {
 #### Select with Condition
 
 ```java
-import org.nanodb.internal.condition.ComparisonCondition;
+import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ComparisonOperation;
 
 // Select students where age >= 20
-ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.GREATER_EQUALS, 20);
+Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.GREATER_EQUALS, 20);
 List<Student> adults = db.students.select(condition);
 ```
 
@@ -323,7 +349,7 @@ List<Student> adults = db.students.select(condition);
 
 ```java
 // Get first 5 students where age >= 18
-ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.GREATER_EQUALS, 18);
+Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.GREATER_EQUALS, 18);
 List<Student> limitedResults = db.students.select(condition, 5);
 ```
 
@@ -332,11 +358,11 @@ List<Student> limitedResults = db.students.select(condition, 5);
 #### Update with Condition
 
 ```java
-import org.nanodb.internal.condition.ComparisonCondition;
+import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ComparisonOperation;
 
 // Update email for student with id = 1
-ComparisonCondition condition = new ComparisonCondition("id", ComparisonOperation.EQUAL, 1);
+Condition.Comparison condition = new Condition.Comparison("id", ComparisonOperation.EQUAL, 1);
 int updated = db.students.update(
     condition,
     student -> {
@@ -351,7 +377,7 @@ System.out.println("Updated " + updated + " record(s)");
 
 ```java
 // Update first 10 students with age < 18
-ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.LESS_THAN, 18);
+Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.LESS_THAN, 18);
 int updated = db.students.update(
     condition,
     student -> {
@@ -365,11 +391,11 @@ int updated = db.students.update(
 #### Update All Records
 
 ```java
-import org.nanodb.internal.condition.BooleanCondition;
+import org.nanodb.internal.condition.Condition;
 
 // Increment everyone's age
 int updated = db.students.update(
-    BooleanCondition.TRUE,
+    Condition.TRUE,
     student -> {
         student.setAge(student.getAge() + 1);
         return student;
@@ -385,7 +411,7 @@ int updated = db.students.update(
 
 ```java
 // Delete students with age < 18
-ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.LESS_THAN, 18);
+Condition.Comparison condition = new Condition.Comparison("age", ComparisonOperation.LESS_THAN, 18);
 int deleted = db.students.delete(condition);
 System.out.println("Deleted " + deleted + " record(s)");
 ```
@@ -394,7 +420,7 @@ System.out.println("Deleted " + deleted + " record(s)");
 
 ```java
 // Delete first 5 inactive students
-ComparisonCondition condition = new ComparisonCondition("active", ComparisonOperation.EQUAL, false);
+Condition.Comparison condition = new Condition.Comparison("active", ComparisonOperation.EQUAL, false);
 int deleted = db.students.delete(condition, 5);
 ```
 
@@ -412,29 +438,29 @@ db.students.clear();
 ### Comparison Operations
 
 ```java
-import org.nanodb.internal.condition.ComparisonCondition;
+import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.condition.ComparisonOperation;
 
 // Equal
-new ComparisonCondition("name", ComparisonOperation.EQUAL, "Alice");
+new Condition.Comparison("name", ComparisonOperation.EQUAL, "Alice");
 
 // Not equal
-new ComparisonCondition("status", ComparisonOperation.NOT_EQUALS, "inactive");
+new Condition.Comparison("status", ComparisonOperation.NOT_EQUALS, "inactive");
 
 // Greater than
-new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, 18);
+new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, 18);
 
 // Less than
-new ComparisonCondition("score", ComparisonOperation.LESS_THAN, 100);
+new Condition.Comparison("score", ComparisonOperation.LESS_THAN, 100);
 
 // Greater than or equal
-new ComparisonCondition("age", ComparisonOperation.GREATER_EQUALS, 21);
+new Condition.Comparison("age", ComparisonOperation.GREATER_EQUALS, 21);
 
 // Less than or equal
-new ComparisonCondition("price", ComparisonOperation.LESS_EQUALS, 50);
+new Condition.Comparison("price", ComparisonOperation.LESS_EQUALS, 50);
 
 // Pattern matching (LIKE)
-new ComparisonCondition("email", ComparisonOperation.LIKE, "%@example.com");
+new Condition.Comparison("email", ComparisonOperation.LIKE, "%@example.com");
 ```
 
 ### Logical Operators
@@ -442,24 +468,24 @@ new ComparisonCondition("email", ComparisonOperation.LIKE, "%@example.com");
 #### AND Condition
 
 ```java
-import org.nanodb.internal.condition.AndCondition;
+import org.nanodb.internal.condition.Condition;
 
-ComparisonCondition ageCondition = new ComparisonCondition("age", ComparisonOperation.GREATER_EQUALS, 18);
-ComparisonCondition statusCondition = new ComparisonCondition("status", ComparisonOperation.EQUAL, "active");
+Condition.Comparison ageCondition = new Condition.Comparison("age", ComparisonOperation.GREATER_EQUALS, 18);
+Condition.Comparison statusCondition = new Condition.Comparison("status", ComparisonOperation.EQUAL, "active");
 
-AndCondition combined = new AndCondition(ageCondition, statusCondition);
+Condition.And combined = new Condition.And(ageCondition, statusCondition);
 List<Student> results = db.students.select(combined);
 ```
 
 #### OR Condition
 
 ```java
-import org.nanodb.internal.condition.OrCondition;
+import org.nanodb.internal.condition.Condition;
 
-ComparisonCondition freshmen = new ComparisonCondition("year", ComparisonOperation.EQUAL, 1);
-ComparisonCondition sophomores = new ComparisonCondition("year", ComparisonOperation.EQUAL, 2);
+Condition.Comparison freshmen = new Condition.Comparison("year", ComparisonOperation.EQUAL, 1);
+Condition.Comparison sophomores = new Condition.Comparison("year", ComparisonOperation.EQUAL, 2);
 
-OrCondition either = new OrCondition(freshmen, sophomores);
+Condition.Or either = new Condition.Or(freshmen, sophomores);
 List<Student> results = db.students.select(either);
 ```
 
@@ -467,12 +493,12 @@ List<Student> results = db.students.select(either);
 
 ```java
 // (age >= 18 AND status = 'active') OR (premium = true)
-ComparisonCondition ageCheck = new ComparisonCondition("age", ComparisonOperation.GREATER_EQUALS, 18);
-ComparisonCondition statusCheck = new ComparisonCondition("status", ComparisonOperation.EQUAL, "active");
-ComparisonCondition premiumCheck = new ComparisonCondition("premium", ComparisonOperation.EQUAL, true);
+Condition.Comparison ageCheck = new Condition.Comparison("age", ComparisonOperation.GREATER_EQUALS, 18);
+Condition.Comparison statusCheck = new Condition.Comparison("status", ComparisonOperation.EQUAL, "active");
+Condition.Comparison premiumCheck = new Condition.Comparison("premium", ComparisonOperation.EQUAL, true);
 
-AndCondition baseUsers = new AndCondition(ageCheck, statusCheck);
-OrCondition allEligible = new OrCondition(baseUsers, premiumCheck);
+Condition.And baseUsers = new Condition.And(ageCheck, statusCheck);
+Condition.Or allEligible = new Condition.Or(baseUsers, premiumCheck);
 
 List<Student> results = db.students.select(allEligible);
 ```
@@ -480,13 +506,13 @@ List<Student> results = db.students.select(allEligible);
 ### Always True Condition
 
 ```java
-import org.nanodb.internal.condition.BooleanCondition;
+import org.nanodb.internal.condition.Condition;
 
 // Select all records
-List<Student> all = db.students.select(BooleanCondition.TRUE);
+List<Student> all = db.students.select(Condition.TRUE);
 
 // Update all records
-db.students.update(BooleanCondition.TRUE, student -> {
+db.students.update(Condition.TRUE, student -> {
     student.setVerified(true);
     return student;
 });
@@ -502,6 +528,7 @@ import org.nanodb.orm.NanoDb;
 import org.nanodb.orm.Table;
 import org.nanodb.orm.annotations.Ignore;
 import org.nanodb.orm.annotations.MaximumLength;
+import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.internal.condition.*;
 
 import java.io.IOException;
@@ -509,6 +536,7 @@ import java.util.List;
 
 // Define Models
 class User extends BaseModel {
+    @PrimaryKey
     private int id;
     private String username;
     private String email;
@@ -549,6 +577,7 @@ class User extends BaseModel {
 }
 
 class Post extends BaseModel {
+    @PrimaryKey
     private int id;
     private int userId;
     private String title;
@@ -603,24 +632,24 @@ public class BlogApp {
             db.posts.insert(List.of(post1, post2));
             
             // Query active users
-            ComparisonCondition activeCondition = new ComparisonCondition("active", ComparisonOperation.EQUAL, true);
+            Condition.Comparison activeCondition = new Condition.Comparison("active", ComparisonOperation.EQUAL, true);
             List<User> activeUsers = db.users.select(activeCondition);
             System.out.println("Active users: " + activeUsers.size());
             
             // Update user age
-            ComparisonCondition userCondition = new ComparisonCondition("id", ComparisonOperation.EQUAL, 1);
+            Condition.Comparison userCondition = new Condition.Comparison("id", ComparisonOperation.EQUAL, 1);
             db.users.update(userCondition, user -> {
                 user.setAge(26);
                 return user;
             });
             
             // Find posts by user
-            ComparisonCondition postCondition = new ComparisonCondition("userId", ComparisonOperation.EQUAL, 1);
+            Condition.Comparison postCondition = new Condition.Comparison("userId", ComparisonOperation.EQUAL, 1);
             List<Post> alicePosts = db.posts.select(postCondition);
             System.out.println("Alice's posts: " + alicePosts.size());
             
             // Delete inactive users
-            ComparisonCondition inactiveCondition = new ComparisonCondition("active", ComparisonOperation.EQUAL, false);
+            Condition.Comparison inactiveCondition = new Condition.Comparison("active", ComparisonOperation.EQUAL, false);
             int deleted = db.users.delete(inactiveCondition);
             System.out.println("Deleted users: " + deleted);
             
@@ -634,9 +663,9 @@ public class BlogApp {
 
 ## Advanced Features
 
-### Automatic Schema Migrations
+### Destructive Schema Migrations
 
-When you modify your model classes, NanoDB ORM automatically detects changes:
+When you modify your model classes, NanoDB ORM detects the change and rebuilds the table:
 
 ```java
 // Initial model
@@ -650,7 +679,7 @@ public class Product extends BaseModel {
 public class Product extends BaseModel {
     public int id;
     public String name;
-    public double price;  // New field
+    public int price;  // New field
     public Product() {}
 }
 ```
@@ -663,7 +692,7 @@ public class Product extends BaseModel {
 
 ### Database File Management
 
-The database is stored in a single binary file:
+The database is stored in a binary data file with two sidecar files:
 
 ```java
 // Specify custom location
@@ -677,9 +706,9 @@ AppDatabase db = new AppDatabase("app.db");
 ```
 
 **File Characteristics:**
-- Binary format (not human-readable)
-- Single file per database
-- Maximum size: ~1GB (configurable)
+- Binary data file (`app.db`)
+- Write-ahead log (`app.db.wal`) and doublewrite journal (`app.db.dblwr`) live beside it
+- The data file grows as pages are allocated; there is no fixed 1 GB limit
 - Persistent across application restarts
 
 ---
@@ -799,10 +828,10 @@ public static void main(String[] args) throws Exception {
 
 1. **No Join Operations**: Each table is queried independently
 2. **No Aggregate Functions**: COUNT, SUM, AVG not supported
-3. **No Transactions**: Operations are not atomic
-4. **No Indexes**: Linear search for all queries
+3. **Single-Writer Model**: One pager/connection at a time; no concurrent access or isolation controls
+4. **Primary-Key Index Only**: One B+tree key column; no secondary indexes
 5. **No Foreign Key Constraints**: Referential integrity must be managed manually
-6. **Schema Migration Loses Data**: Changing models drops and recreates tables
+6. **Schema Migration Loses Data**: Changing the model or key drops and recreates the table
 7. **Limited Query Capabilities**: Only basic WHERE conditions supported
 
 ---
@@ -815,10 +844,10 @@ public static void main(String[] args) throws Exception {
 
 ```java
 // ⚠️ String values work but require parsing
-new ComparisonCondition("age", ComparisonOperation.EQUAL, "20");
+new Condition.Comparison("age", ComparisonOperation.EQUAL, "20");
 
 // ✅ Recommended - use the actual type for type safety
-new ComparisonCondition("age", ComparisonOperation.EQUAL, 20);
+new Condition.Comparison("age", ComparisonOperation.EQUAL, 20);
 ```
 
 ### RuntimeException: BaseModel classes must have an empty constructor
@@ -879,14 +908,16 @@ public class MyDb extends NanoDb {
 
 ### Annotations
 
+- `@PrimaryKey` - Store the table as a B+tree keyed by this field
 - `@Ignore` - Exclude field from database
-- `@MaximumLength(n)` - Set max length for lists/arrays
+- `@MaximumLength(n)` - Set max length for strings, bytes, and lists
 
 ---
 
 ## Additional Resources
 
 - [NanoDB README](README.md) - Project overview
+- [Architecture Guide](ARCHITECTURE.md) - Pager, B+tree, and recovery design
 - [CLI User Guide](CLI_USER_GUIDE.md) - Command-line interface documentation
 - [Compilation Guide](COMPILATION_GUIDE.md) - Building from source
 

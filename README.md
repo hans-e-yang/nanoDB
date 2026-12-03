@@ -1,50 +1,123 @@
-A basic database that supports CRUD operations of Structs in a form of Rows, written in Java.
+# NanoDB
+
+An embedded database written in Java. Rows are fixed-size structs;
+tables use a B+tree when a primary key is declared, and a differential WAL plus
+a doublewrite journal make page writes crash-safe.
+
+## Highlights
+
+- **B+tree tables** — in-place inserts, node splits, ordered scans, and key-range pruning.
+- **Differential WAL** — each commit logs only the byte ranges that changed.
+- **Crash recovery** — a forced doublewrite journal and idempotent WAL replay.
+- **Embedded by design** — runs inside your JVM and stores data in local files, with no server process.
+- **Two interfaces** — a SQL-like CLI and a reflection-based ORM, both built on the embedded Java API.
+
+## Requirements
+
+- JDK 21+
+- Maven 3.6+
 
 ## Quick Start
 
-NanoDB provides two ways to interact with the database:
+NanoDB is an embedded database, so the backend runs in your process. The CLI and
+ORM are the two shipped interfaces; the backend Java API is also available directly.
 
 ### CLI (Command-Line Interface)
-Execute SQL-like commands interactively or from scripts:
+
+Execute SQL-like commands interactively:
 
 ```bash
-# Run the CLI
-java -jar nanodb-cli.jar
+java -jar target/nanodb-cli.jar
 
 # Example commands
-nanodb> CREATE TABLE users (id INT, name VARCHAR, age INT);
+nanodb> CREATE TABLE users (id INT, name VARCHAR(50), age INT)
 
-nanodb> INSERT INTO users (id, name, age) VALUES (1, 'Alice', 25);
+nanodb> INSERT INTO users (id, name, age) VALUES (1, 'Alice', 25)
 
-nanodb> SELECT * FROM users WHERE age > 18;
+nanodb> SELECT * FROM users WHERE age > 18
 
-nanodb> UPDATE users SET age = 26 WHERE id = 1;
+nanodb> UPDATE users SET age = 26 WHERE id = 1
 
-nanodb> DELETE FROM users WHERE age < 18;
+nanodb> DELETE FROM users WHERE age < 18
 ```
 
 **For detailed CLI usage, see [CLI_USER_GUIDE.md](CLI_USER_GUIDE.md)**
 
+### Direct Java API (Embedded)
+
+Because NanoDB is embedded, the backend API runs in the same JVM as your
+application. This is the layer the CLI and ORM build on, not a wrapper around
+another database. Use it directly when you want rows as `Map<String, Object>`:
+
+```java
+import org.nanodb.internal.condition.ComparisonOperation;
+import org.nanodb.internal.condition.Condition;
+import org.nanodb.internal.db.Database;
+import org.nanodb.internal.db.Db;
+import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.primitives.Int32Type;
+import org.nanodb.internal.primitives.StructType;
+import org.nanodb.internal.primitives.VarCharType;
+import org.nanodb.utils.Pair;
+
+import java.util.List;
+import java.util.Map;
+
+public class EmbeddedExample {
+    public static void main(String[] args) throws Exception {
+        try (Pager pager = new PageIO("myapp.db", 4096)) {
+            Db db = new Database(pager);
+
+            StructType schema = new StructType(List.of(
+                    new Pair<>("id", new Int32Type()),
+                    new Pair<>("name", new VarCharType(50)),
+                    new Pair<>("age", new Int32Type())
+            ));
+
+            if (db.tableExists("users")) db.dropTable("users");
+            db.createTable("users", schema, "id");
+
+            db.getTable("users").insert(Map.of("id", 1, "name", "Alice", "age", 25));
+
+            Condition.Comparison condition =
+                    new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, 18);
+            List<Map<String, Object>> rows = db.getTable("users").select(condition);
+            System.out.println(rows);
+        }
+    }
+}
+```
+
 ### ORM (Object-Relational Mapping)
+
 Use type-safe Java objects for database operations:
 
 ```java
 import org.nanodb.orm.*;
+import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.internal.condition.*;
 
 // Define your model
 public class User extends BaseModel {
+    @PrimaryKey
     private int id;
     private String name;
     private int age;
-    
+
     public User() {}
-    
+
+    public User(int id, String name, int age) {
+        this.id = id;
+        this.name = name;
+        this.age = age;
+    }
+
     // Getters
     public int getId() { return id; }
     public String getName() { return name; }
     public int getAge() { return age; }
-    
+
     // Setters
     public void setId(int id) { this.id = id; }
     public void setName(String name) { this.name = name; }
@@ -54,7 +127,7 @@ public class User extends BaseModel {
 // Create database
 public class MyDatabase extends NanoDb {
     public Table<User> users;
-    
+
     public MyDatabase(String filename) throws IOException, IllegalAccessException {
         super(filename);
     }
@@ -66,17 +139,18 @@ try (MyDatabase db = new MyDatabase("myapp.db")) {
     db.users.insert(new User(1, "Alice", 25));
 
     // Select
-    ComparisonCondition condition = new ComparisonCondition("age", ComparisonOperation.GREATER_THAN, 18);
+    Condition.Comparison condition =
+        new Condition.Comparison("age", ComparisonOperation.GREATER_THAN, 18);
     List<User> adults = db.users.select(condition);
 
     // Update
     db.users.update(
-        new ComparisonCondition("id", ComparisonOperation.EQUAL, 1),
+        new Condition.Comparison("id", ComparisonOperation.EQUAL, 1),
         user -> { user.setAge(26); return user; }
     );
 
     // Delete
-    db.users.delete(new ComparisonCondition("age", ComparisonOperation.LESS_THAN, 18));
+    db.users.delete(new Condition.Comparison("age", ComparisonOperation.LESS_THAN, 18));
 }
 ```
 
@@ -85,45 +159,29 @@ try (MyDatabase db = new MyDatabase("myapp.db")) {
 **Runnable example:** [src/main/java/org/nanodb/demo/OrmDemo.java](src/main/java/org/nanodb/demo/OrmDemo.java) — `mvn compile && java -cp target/classes org.nanodb.demo.OrmDemo`
 
 ### Building from Source
-See [COMPILATION_GUIDE.md](COMPILATION_GUIDE.md) for instructions on compiling both JAR files.
+
+See [COMPILATION_GUIDE.md](COMPILATION_GUIDE.md) for instructions on building the CLI and ORM JARs. Run the test suite with `mvn test`.
 
 ---
 
 ## Architecture
-The code is seperated into the backend system and frontend interface. 
 
-The backend system does the heavy lifting of the DB functionality, managing CRUD operations of tables and data into file or memory. 
+NanoDB is an embedded database, so the backend runs in-process:
 
-Meanwhile, the frontend provides a user friendly interface. This project has 2 interfaces, an executable with an SQL-like syntax, and a Java ORM library which Java developers can use directly on their code
+- **Pager** — fixed-size pages, allocation, differential WAL, doublewrite, recovery.
+- **Tables** — B+tree tables when a primary key exists, heap tables otherwise.
+- **Database** — catalog, table lifecycle, schema serialization.
+- **Interfaces** — a SQL-like CLI and a reflection-based ORM, both on top of the direct Java API.
 
-## Backend
-The main backbone of the system consists of the interfaces: DB, Table, and Pager. 
-Each of this classes handle the CRUD operations of increasingly abstract data. 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the tree diagram, node layouts, cursor design, and crash-recovery path.
 
-DB: Mainly concerns on the storage of Table definitions and pointers to the tables. 
+### Documentation
 
-Tables: Manages the CRUD of rows, serializing it into bytes and feeding it into the next layer down
-
-Pager: Interfaces with the underlying storage (memory/file), providing methods to read and write pages of bytes from it.
-
-We could also make an analogy of this system into code. 
-Pager acts as the malloc
-
-Table acts as a Vector/Collection object
-
-DB acts as the Lexical Environment and holds the mappings of Table name, type, and object, contained inside the environment (whatever environment the pager is interacting with) 
-
-## Additional important components
-To achieve its functionality, the Table class uses 2 crucial components:
-
-1. DataType interface: Represents the data types that are supported by the DB. Implementations should contain functions to serialize and deserialize between bytes (`byte[]`) and the Java Objects they represent.
-    - They also support visitors, allowing extensions of functionality.
-    - Interestingly, one of the visitors is used to serialize and deserialize the DataType object themselves, which is useful for the Database class implementation.
-    
-2. Condition interface: Represents a boolean expression as a Tree. Visitor pattern is used to evaluate the overall boolean expression.
-   - This enables flexibility to interpret the expression differently when comparing values vs comparing indexes. Note that indexes have not been implemented, but using visitor pattern here greatly eases the process.
-   - Originally, the design was planned to accept functions of `Function<Row, boolean>` as the `WHERE` clause, similar to that of .NET's Entity Framework. However, it would be difficult to evaluate indexes this way. It seems EF manages this by accessing the AST generated from the code itself, which seems out of scope for this project. If, by any chance, this feature would like to be added, it most likely would be implemented on the frontend interface, which will translate the Java AST into the backend Condition object boolean expression tree.
-    
+- [ARCHITECTURE.md](ARCHITECTURE.md) — storage engine and table design
+- [CLI_USER_GUIDE.md](CLI_USER_GUIDE.md) — command syntax and examples
+- [ORM_USER_GUIDE.md](ORM_USER_GUIDE.md) — model definitions and operations
+- [COMPILATION_GUIDE.md](COMPILATION_GUIDE.md) — building the JARs
 
 ### Acknowledgements
+
 - Structure inspired by <https://cstack.github.io/db_tutorial/>
