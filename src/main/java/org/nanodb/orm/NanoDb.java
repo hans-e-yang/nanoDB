@@ -2,14 +2,12 @@ package org.nanodb.orm;
 
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
-import org.nanodb.internal.db.TableFactory;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.pager.v2.io.PageIO;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.primitives.visitor.DataTypeComparer;
 import org.nanodb.orm.annotations.Ignore;
-import org.nanodb.orm.annotations.PrimaryKey;
 import org.nanodb.orm.internal.ClassToDataType;
 
 import java.io.IOException;
@@ -58,8 +56,12 @@ public class NanoDb implements AutoCloseable {
                 StructType dataType = ClassToDataType.getDataType((Class<? extends BaseModel>)tableType);
                 var keyColumn = ClassToDataType.getPrimaryKey((Class<? extends BaseModel>)tableType);
 
-                // DROP TABLE IF SCHEMA IS DIFFERENT
-                if (db.tableExists(tableName) && !DataTypeComparer.compare(dataType, db.getTableSchema(tableName))) db.dropTable(tableName);
+                // Drop the table if the schema or the primary key column changed.
+                if (db.tableExists(tableName)) {
+                    boolean schemaChanged = !DataTypeComparer.compare(dataType, db.getTableSchema(tableName));
+                    boolean keyChanged = !db.getPrimaryKey(tableName).equals(keyColumn);
+                    if (schemaChanged || keyChanged) db.dropTable(tableName);
+                }
 
                 if (!db.tableExists(tableName)) db.createTable(tableName, dataType, keyColumn.orElse(null));
 

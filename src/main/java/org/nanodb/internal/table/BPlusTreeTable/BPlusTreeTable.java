@@ -3,6 +3,7 @@ package org.nanodb.internal.table.BPlusTreeTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.nanodb.internal.condition.Condition;
@@ -74,6 +75,9 @@ public class BPlusTreeTable extends InternalTable {
 
     @Override
     public int getInitialId() { return startingBlockId; }
+
+    @Override
+    public Optional<String> getKeyColumn() { return Optional.of(keyColumn); }
 
     /**
      * Returns a cursor over the leaves that can satisfy {@code condition}, in

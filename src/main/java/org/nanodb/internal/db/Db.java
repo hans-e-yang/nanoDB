@@ -4,6 +4,7 @@ import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 
 import java.util.List;
+import java.util.Optional;
 
 // Should represent the data structure representing the database
 // Better errors may need to be implemented
@@ -50,4 +51,10 @@ public abstract class Db {
     public abstract StructType getTableSchema(String tableName);
 
     public boolean tableExists(String tableName) { return this.getTable(tableName) != null;}
+
+    /** The primary-key column of the table, or empty for a heap table. */
+    public Optional<String> getPrimaryKey(String tableName) {
+        InternalTable table = getTable(tableName);
+        return table == null ? Optional.empty() : table.getKeyColumn();
+    }
 }
