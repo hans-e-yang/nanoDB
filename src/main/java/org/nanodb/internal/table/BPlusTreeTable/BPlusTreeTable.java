@@ -20,7 +20,6 @@ import org.nanodb.internal.table.BPlusTreeTable.primaryKey.Ranges;
 
 public class BPlusTreeTable extends InternalTable {
     private final StructType schema;
-    private final Pager pager;
     private final int startingBlockId;
     private final BPlusTreeHeader header;
     private final String keyColumn;
@@ -28,7 +27,7 @@ public class BPlusTreeTable extends InternalTable {
 
 
     public BPlusTreeTable(Pager pager, StructType schema, int startingBlockId) {
-        this.pager = pager;
+        super(pager);
         this.schema = schema;
         this.startingBlockId = startingBlockId;
         this.header = new BPlusTreeHeader(pager.readPage(startingBlockId));
@@ -47,8 +46,9 @@ public class BPlusTreeTable extends InternalTable {
      * @return
      */
     public static BPlusTreeTable create(Pager pager, StructType schema, String key) {
-        var newPage = pager.createPage();
-        return createAt(pager, schema, key, newPage.getId());
+        // The caller owns the transaction: the header and root page must commit
+        // or roll back together with whatever else the caller is creating.
+        return createAt(pager, schema, key, pager.createPage().getId());
     }
 
     /**
@@ -57,6 +57,7 @@ public class BPlusTreeTable extends InternalTable {
      * initial page.
      */
     public static BPlusTreeTable createAt(Pager pager, StructType schema, String key, int headerPageId) {
+        // Must run inside a transaction; see create().
         var header = new BPlusTreeHeader(pager.readPage(headerPageId));
         var rootPage = pager.createPage();
 
@@ -97,7 +98,7 @@ public class BPlusTreeTable extends InternalTable {
 
 
     @Override
-    public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
+    protected List<Map<String, Object>> selectInternal(Condition condition, int limit) throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
         }
@@ -137,7 +138,7 @@ public class BPlusTreeTable extends InternalTable {
      * @see LeafNodeCursor#nextDelete(Condition)
      */
     @Override
-    public int delete(Condition condition, int limit) throws MissingWhereConditionException {
+    protected int deleteInternal(Condition condition, int limit) throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
         }
@@ -168,7 +169,7 @@ public class BPlusTreeTable extends InternalTable {
      * @see org.nanodb.utils.Table#update(org.nanodb.internal.condition.Condition, java.util.function.Function, int)
      */
     @Override
-    public int update(Condition condition, Function<Map<String, Object>, Map<String, Object>> updateFunction, int limit)
+    protected int updateInternal(Condition condition, Function<Map<String, Object>, Map<String, Object>> updateFunction, int limit)
             throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
@@ -204,7 +205,7 @@ public class BPlusTreeTable extends InternalTable {
      * @throws IllegalArgumentException when a key is already present
      */
     @Override
-    public void insert(List<Map<String, Object>> values) {
+    protected void insertInternal(List<Map<String, Object>> values) {
         if (values.isEmpty()) {
             return;
         }
@@ -253,16 +254,10 @@ public class BPlusTreeTable extends InternalTable {
         }
     }
 
-    private void ensureRootHasLeaf() {
-        if (root.childCount() == 0) {
-            LeafNode first = new LeafNode(pager.createPage(), schema, keyColumn);
-            first.initialize();
-            root.setFirstChild(first.pageId());
-        }
-    }
 
+    // Removes all nodes aside from the root 
     @Override
-    public void clear() {
+    protected void clearInternal() {
         if (root.childCount() > 0) {
             for (int i = 0; i < root.childCount(); i++) {
                 freeSubtree(root.child(i));
@@ -271,6 +266,16 @@ public class BPlusTreeTable extends InternalTable {
         root.initialize();
     }
 
+    // Ensures that the root node contains a leaf, since later operations rely on it
+    private void ensureRootHasLeaf() {
+        if (root.childCount() == 0) {
+            LeafNode first = new LeafNode(pager.createPage(), schema, keyColumn);
+            first.initialize();
+            root.setFirstChild(first.pageId());
+        }
+    }
+
+    // DFS deletion of all nodes 
     private void freeSubtree(int pageId) {
         BTreeNode node = BTreeNode.open(pager.readPage(pageId), schema, keyColumn);
         if (node instanceof InternalNode internal) {

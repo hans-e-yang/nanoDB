@@ -3,7 +3,6 @@ package org.nanodb.orm;
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
-import org.nanodb.internal.table.InternalTable;
 import org.nanodb.orm.internal.ClassMapSerializer;
 import org.nanodb.orm.internal.ClassToDataType;
 
@@ -13,11 +12,11 @@ import java.util.Map;
 import java.util.function.Function;
 
 public class Table<T extends BaseModel> extends org.nanodb.utils.Table<T> {
-    InternalTable table;
+    org.nanodb.utils.Table<Map<String, Object>> table;
     ClassMapSerializer<T> serializer;
     StructType schema;
     
-    public Table(InternalTable table, Class<?> type) {
+    public Table(org.nanodb.utils.Table<Map<String, Object>> table, Class<?> type) {
         this.table = table;
         this.serializer = new ClassMapSerializer<T>((Class<T>)type);
         this.schema = ClassToDataType.getDataType((Class<? extends BaseModel>)type);

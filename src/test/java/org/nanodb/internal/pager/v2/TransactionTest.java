@@ -27,6 +27,7 @@ public class TransactionTest {
     @Test
     public void rollbackRestoresWritesAndAllocation(@TempDir Path dir) throws Exception {
         try (PageIO pager = new PageIO(dir.resolve("rollback.ndb").toString(), 4096)) {
+            pager.begin();
             int id = pager.createPage().getId();
             write(pager, id, 10);
             pager.commit();
@@ -39,13 +40,17 @@ public class TransactionTest {
             tx.rollback();
 
             assertEquals(10, read(pager, id));
-            assertEquals(allocated, pager.createPage().getId(), "allocation is reusable");
+            pager.begin();
+            int reused = pager.createPage().getId();
+            pager.commit();
+            assertEquals(allocated, reused, "allocation is reusable");
         }
     }
 
     @Test
     public void nestedCommitOnlyPublishesAtRoot(@TempDir Path dir) throws Exception {
         try (PageIO pager = new PageIO(dir.resolve("nested.ndb").toString(), 4096)) {
+            pager.begin();
             int id = pager.createPage().getId();
             write(pager, id, 10);
             pager.commit();
@@ -77,6 +82,7 @@ public class TransactionTest {
         int id;
 
         try (PageIO pager = new PageIO(file.toString(), 4096)) {
+            pager.begin();
             id = pager.createPage().getId();
             write(pager, id, 10);
             pager.commit();
@@ -117,9 +123,8 @@ public class TransactionTest {
         int id;
 
         try (PageIO pager = new PageIO(db.toString(), 4096)) {
-            id = pager.createPage().getId();
-
             Pager first = pager.begin();
+            id = first.createPage().getId();
             var page = first.readPage(id);
             page.seek(0).write(INT32, 11);
             page.seek(4).write(INT32, 22);

@@ -1,106 +1,58 @@
 package org.nanodb.internal.pager.v2;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
-import org.nanodb.internal.pager.v2.api.Pager;
-import org.nanodb.internal.pager.v2.io.PageIO;
-
 /**
- * Thin transaction view over {@link PageIO}. It only tracks nesting depth and
- * the pages written by this transaction; the pages themselves hold the undo
- * images. Only one instance is active at a time.
+ * Stores pending pages and acts as storage for the current transaction.
+ * The transaction is a flat transaction, nested begins cause depth to increase and every commit decreases depth.
+ * When depth is 0, commit all transactions at once (basically equal to the outermost transaction).
+ * A rollback will rollback the outermost transaction into the initial state.
  */
-public class Transaction implements Pager {
-    private final PageIO pager;
+public class Transaction {
     private final Map<Integer, Page> pendingSet = new HashMap<>();
 
-    private int depth = 1;
+    private int depth = 0;
 
-    public Transaction(PageIO pager) {
-        this.pager = pager;
-        pager.beginTransaction(this);
+    public boolean isOngoing() {
+        return depth > 0;
     }
 
-    @Override
     public Transaction begin() {
-        if (depth == 0) {
-            pager.beginTransaction(this);
-        }
         depth++;
         return this;
     }
 
-    @Override
-    public Page readPage(int id) {
-        return pager.readPage(id);
-    }
+    public Page getPage(int id) { return pendingSet.get(id); }
+    public Collection<Page> getAllPendingPages() { return pendingSet.values(); }
 
-    @Override
-    public Page createPage() {
-        return pager.createPage();
-    }
-
-    @Override
-    public void deletePage(int id) throws InvalidPageIdException {
-        pager.deletePage(id);
-    }
-
-    @Override
-    public int getInitialPageId() {
-        return pager.getInitialPageId();
-    }
-
-    @Override
-    public int getPageSize() {
-        return pager.getPageSize();
-    }
-
-    @Override
-    public void commit() {
-        if (depth > 1) {
-            depth--;
-            return;
-        }
-        if (depth == 0) {
-            return;
-        }
-
-        pager.commit(pendingSet.values());
-        pendingSet.clear();
-        depth = 0;
-        pager.endTransaction(this);
-    }
-
-    @Override
-    public void rollback() {
-        if (depth == 0) {
-            return;
-        }
-
-        pager.rollback(pendingSet.values());
-        pendingSet.clear();
-        depth = 0;
-        pager.endTransaction(this);
-    }
-
-    @Override
-    public void sync() {
+    public void markPage(Page page) {
         if (depth > 0) {
-            throw new IllegalStateException("Cannot sync while a transaction is open");
+            pendingSet.put(page.getId(), page);
         }
-        pager.sync();
     }
 
-    @Override
-    public void close() {
-        rollback();
-        pager.close();
+    /**    
+     * Commits the transaction by reducing the depth. 
+     * returns True if the pager should persist results into WAL
+     * @see org.nanodb.internal.pager.v2.api.Pager#commit()
+     */
+    public boolean commit() {
+        if (depth == 0) return false; // No ongoing transactions mean no commits
+        if (depth >= 1) { depth--; }
+        return depth == 0;
     }
 
-    /** Called by a page on its first write so the transaction records the page. */
-    public void markPending(org.nanodb.internal.pager.v2.Page page) {
-        pendingSet.put(page.getId(), page);
+    public void rollback() {
+        for (Page page : getAllPendingPages()) {
+            page.undo();
+        }
+        end();
+    }
+
+    public void end() {
+        pendingSet.clear();
+        depth = 0;
     }
 }

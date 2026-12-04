@@ -1,10 +1,13 @@
 package org.nanodb.internal.db;
 
+import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.primitives.StructType;
 import org.nanodb.internal.table.InternalTable;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 // Should represent the data structure representing the database
 // Better errors may need to be implemented
@@ -16,6 +19,19 @@ public abstract class Db {
     // @param pager the pager used for handling data storage and management
     public Db(TableFactory factory) {
         this.tableFactory = factory;
+    }
+
+    /**
+     * Runs {@code work} in a transaction and returns its result. Nested calls
+     * join the outermost transaction; only that outer commit is durable.
+     */
+    public <T> T transaction(Function<Pager, T> work) {
+        return tableFactory.pager.transaction(work);
+    }
+
+    /** Transaction variant for work that does not produce a value. */
+    public void runTransaction(Consumer<Pager> work) {
+        tableFactory.pager.runTransaction(work);
     }
 
     // Creates a new table in the database with the given name and schema.

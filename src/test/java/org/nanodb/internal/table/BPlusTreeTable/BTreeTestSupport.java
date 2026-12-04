@@ -51,13 +51,15 @@ final class BTreeTestSupport {
     }
 
     static LeafNode leaf(Pager pager, int... ids) {
-        LeafNode leaf = new LeafNode(pager.createPage(), rowType(), KEY_ID);
-        leaf.initialize();
-        for (int i = 0; i < ids.length; i++) {
-            leaf.writeRow(i, row(ids[i]));
-        }
-        leaf.setCount(ids.length);
-        return leaf;
+        return pager.transaction(tx -> {
+            LeafNode leaf = new LeafNode(tx.createPage(), rowType(), KEY_ID);
+            leaf.initialize();
+            for (int i = 0; i < ids.length; i++) {
+                leaf.writeRow(i, row(ids[i]));
+            }
+            leaf.setCount(ids.length);
+            return leaf;
+        });
     }
 
     /**
@@ -65,17 +67,19 @@ final class BTreeTestSupport {
      * separator keys and children: {@code internal(p, l1, 10, l2, 30, l3)}.
      */
     static InternalNode internal(Pager pager, BTreeNode first, Object... separatorsThenChildren) {
-        InternalNode node = new InternalNode(pager.createPage(), rowType(), KEY_ID);
-        node.initialize();
-        node.setFirstChild(first.pageId());
-        int count = separatorsThenChildren.length / 2;
-        for (int i = 0; i < count; i++) {
-            int separator = (Integer) separatorsThenChildren[2 * i];
-            BTreeNode child = (BTreeNode) separatorsThenChildren[2 * i + 1];
-            node.writeSeparator(i, separator, child.pageId());
-        }
-        node.setCount(count);
-        return node;
+        return pager.transaction(tx -> {
+            InternalNode node = new InternalNode(tx.createPage(), rowType(), KEY_ID);
+            node.initialize();
+            node.setFirstChild(first.pageId());
+            int count = separatorsThenChildren.length / 2;
+            for (int i = 0; i < count; i++) {
+                int separator = (Integer) separatorsThenChildren[2 * i];
+                BTreeNode child = (BTreeNode) separatorsThenChildren[2 * i + 1];
+                node.writeSeparator(i, separator, child.pageId());
+            }
+            node.setCount(count);
+            return node;
+        });
     }
 
     /**
@@ -103,11 +107,13 @@ final class BTreeTestSupport {
 
     /** Wraps {@code root} in a fresh table header page. */
     static BPlusTreeTable tableFor(Pager pager, BTreeNode root) {
-        var headerPage = pager.createPage();
-        var header = new BPlusTreeHeader(headerPage);
-        header.writeRootId(root.pageId());
-        header.writeKeyColumn(KEY_ID);
-        return new BPlusTreeTable(pager, rowType(), headerPage.getId());
+        return pager.transaction(tx -> {
+            var headerPage = tx.createPage();
+            var header = new BPlusTreeHeader(headerPage);
+            header.writeRootId(root.pageId());
+            header.writeKeyColumn(KEY_ID);
+            return new BPlusTreeTable(tx, rowType(), headerPage.getId());
+        });
     }
 
     /** The live keys of a leaf, in slot order. */

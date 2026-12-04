@@ -36,4 +36,6 @@ public interface Page {
      * so shifting an array left or right in place works.
      */
     Page moveBytes(int srcOffset, int destOffset, int length);
+
+    void undo();
 }

@@ -15,6 +15,7 @@ public class PagerAllocatorTest {
     @Test
     public void allocatesAndFreesPages(@TempDir Path dir) throws Exception {
         try (PageIO pager = new PageIO(dir.resolve("alloc.ndb").toString(), 4096)) {
+            pager.begin();
             PageAllocator alloc = new PageAllocator(pager);
 
             assertTrue(pager.readPage(0).readBit(0)); // the bitmap page itself
@@ -31,6 +32,7 @@ public class PagerAllocatorTest {
             alloc.deletePage(first);
             assertFalse(pager.readPage(0).readBit(first));
             assertEquals(first, alloc.createPage().getId()); // frees are reusable
+            pager.commit();
         }
     }
 
@@ -40,7 +42,9 @@ public class PagerAllocatorTest {
 
         int page;
         try (PageIO pager = new PageIO(file, 4096)) {
+            pager.begin();
             page = new PageAllocator(pager).createPage().getId();
+            pager.commit();
             pager.sync();
         }
 

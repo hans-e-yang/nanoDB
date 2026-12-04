@@ -37,6 +37,11 @@ public class HeapTableTest {
         return TestPagers.open(dir, name);
     }
 
+    /** Table construction allocates pages, so it needs a transaction. */
+    private HeapTable newTable(Pager pager, StructType schema) {
+        return pager.transaction(tx -> new HeapTable(tx, schema));
+    }
+
     private StructType singleIntSchema() {
         return new StructType(List.of(new Pair<>("v", new Int32Type())));
     }
@@ -67,7 +72,7 @@ public class HeapTableTest {
     @Test
     public void selectThrowsOnNullCondition() throws Exception {
         try (Pager pager = open("select-null.db")) {
-            HeapTable table = new HeapTable(pager, singleIntSchema());
+            HeapTable table = newTable(pager, singleIntSchema());
 
             assertThrows(MissingWhereConditionException.class,
                     () -> table.select(null, 10));
@@ -77,7 +82,7 @@ public class HeapTableTest {
     @Test
     public void deleteThrowsOnNullCondition() throws Exception {
         try (Pager pager = open("delete-null.db")) {
-            HeapTable table = new HeapTable(pager, singleIntSchema());
+            HeapTable table = newTable(pager, singleIntSchema());
 
             assertThrows(MissingWhereConditionException.class,
                     () -> table.delete(null, 10));
@@ -87,7 +92,7 @@ public class HeapTableTest {
     @Test
     public void updateThrowsOnNullCondition() throws Exception {
         try (Pager pager = open("update-null.db")) {
-            HeapTable table = new HeapTable(pager, singleIntSchema());
+            HeapTable table = newTable(pager, singleIntSchema());
 
             assertThrows(MissingWhereConditionException.class,
                     () -> table.update(null, row -> row, 10));
@@ -97,7 +102,7 @@ public class HeapTableTest {
     @Test
     public void selectFromEmptyTable() throws Exception {
         try (Pager pager = open("empty.db")) {
-            HeapTable table = new HeapTable(pager, singleIntSchema());
+            HeapTable table = newTable(pager, singleIntSchema());
 
             List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
 
@@ -108,7 +113,7 @@ public class HeapTableTest {
     @Test
     public void selectSingleRow() throws Exception {
         try (Pager pager = open("single.db")) {
-            HeapTable table = new HeapTable(pager, singleIntSchema());
+            HeapTable table = newTable(pager, singleIntSchema());
             table.insert(List.of(row(42)));
 
             List<Map<String, Object>> results = table.select(Condition.TRUE, 100);
@@ -120,7 +125,7 @@ public class HeapTableTest {
     @Test
     public void insertCreatesSecondNodeAndTraversalUsesGetNext() throws Exception {
         try (Pager pager = open("multi-insert.db")) {
-            HeapTable table = new HeapTable(pager, paddedSchema());
+            HeapTable table = newTable(pager, paddedSchema());
 
             List<Map<String, Object>> values = new ArrayList<>();
             for (int i = 0; i < 100; i++) {
@@ -142,7 +147,7 @@ public class HeapTableTest {
     @Test
     public void clearDeletesAllNodes() throws Exception {
         try (Pager pager = open("clear.db")) {
-            HeapTable table = new HeapTable(pager, paddedSchema());
+            HeapTable table = newTable(pager, paddedSchema());
 
             List<Map<String, Object>> values = new ArrayList<>();
             for (int i = 0; i < 10; i++) {
@@ -164,7 +169,7 @@ public class HeapTableTest {
     @Test
     public void deleteAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws Exception {
         try (Pager pager = open("multi-delete.db")) {
-            HeapTable table = new HeapTable(pager, paddedSchema());
+            HeapTable table = newTable(pager, paddedSchema());
 
             List<Map<String, Object>> values = new ArrayList<>();
             for (int i = 0; i < 20; i++) {
@@ -190,7 +195,7 @@ public class HeapTableTest {
     @Test
     public void updateAcrossMultipleNodesUsesUpdateNodeAndGetNext() throws Exception {
         try (Pager pager = open("multi-update.db")) {
-            HeapTable table = new HeapTable(pager, paddedSchema());
+            HeapTable table = newTable(pager, paddedSchema());
 
             List<Map<String, Object>> values = new ArrayList<>();
             for (int i = 0; i < 20; i++) {

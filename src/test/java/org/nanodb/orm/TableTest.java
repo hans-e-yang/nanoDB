@@ -52,8 +52,8 @@ public class TableTest {
 
 	// ==================== Test Infrastructure ====================
 
-	/** Generic fake InternalTable that works with any schema */
-	static class FakeInternalTable extends org.nanodb.internal.table.InternalTable {
+	/** Generic in-memory table that works with any schema */
+	static class FakeInternalTable extends org.nanodb.utils.Table<Map<String,Object>> {
 		private final List<Map<String,Object>> rows = new ArrayList<>();
 		private final StructType schema;
 
@@ -61,8 +61,7 @@ public class TableTest {
 			this.schema = schema;
 		}
 
-		@Override public StructType getSchema() { return schema; }
-		@Override public int getInitialId() { return 0; }
+		public StructType getSchema() { return schema; }
 
 		@Override public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
 			List<Map<String,Object>> out = new ArrayList<>();

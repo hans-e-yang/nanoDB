@@ -123,7 +123,7 @@ public class PageTest {
         assertEquals(1, ranges.size());
         assertArrayEquals(new int[]{0, 4}, ranges.get(0));
 
-        page.revert();
+        page.undo();
         assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6, 7, 8},
                 Arrays.copyOf(page.getData(), 8));
     }

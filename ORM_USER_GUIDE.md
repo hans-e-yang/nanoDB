@@ -282,6 +282,66 @@ public class Main {
 4. Outdated tables are dropped and recreated
 5. Tables not defined in the class are removed
 
+### Transactions
+
+Every individual `Table` operation (`insert`, `select`, `update`, `delete`, `clear`) already runs inside a transaction, so you do not need to open one for a single call.
+
+Use `NanoDb`'s transaction methods when several operations must succeed or fail together:
+
+```java
+// Group writes: any exception rolls the whole group back.
+db.runTransaction(tx -> {
+    accounts.update(fromId, account -> {
+        account.withdraw(100);
+        return account;
+    }, 1);
+
+    accounts.update(toId, account -> {
+        account.deposit(100);
+        return account;
+    }, 1);
+});
+
+// Return a value from a transaction.
+int newCount = db.transaction(tx -> {
+    int[] result = new int[1];
+
+    counters.update(counterId, counter -> {
+        counter.increment();
+        result[0] = counter.getCount();
+        return counter;
+    }, 1);
+
+    return result[0];
+});
+```
+
+| Method | Description |
+|---|---|
+| `transaction(Function<Pager, T> work)` | Runs `work` atomically and returns its result |
+| `runTransaction(Consumer<Pager> work)` | Runs `work` atomically for side effects |
+
+The lambda parameter is the active pager (`org.nanodb.internal.pager.v2.api.Pager`). Most ORM code can ignore it and use the `Table<T>` fields directly.
+
+**How nesting works:**
+
+- All nested calls join the outermost transaction; only the outer commit is durable.
+- Transactions are flat — there are no savepoints. An exception at any depth rolls back the entire transaction.
+- If `work` throws, the transaction is rolled back and the exception is rethrown.
+
+**Durability:**
+
+- A commit appends a differential record to the WAL; it is forced to disk on `close()`, or automatically when the WAL reaches 16 MiB.
+- This matches SQLite WAL `synchronous=NORMAL`: a committed transaction survives a process crash, but a power loss before a sync can lose recent commits.
+- Call `db.close()` (or use try-with-resources) to sync before exiting.
+
+**Isolation and concurrency:**
+
+- NanoDB is **single-reader/single-writer**: one read or write at a time, fully serialized.
+- It is **single-thread only**: `NanoDb`, its `Table<T>` instances, the pager, and the transaction state are all unsynchronized and not thread-safe. Do not share one instance across threads.
+- Only one process can open a database at a time (exclusive file lock at open).
+- Long-running operations block everything else, so keep transaction bodies short.
+
 ### Insert Operations
 
 #### Insert Single Record
@@ -828,7 +888,7 @@ public static void main(String[] args) throws Exception {
 
 1. **No Join Operations**: Each table is queried independently
 2. **No Aggregate Functions**: COUNT, SUM, AVG not supported
-3. **Single-Writer Model**: One pager/connection at a time; no concurrent access or isolation controls
+3. **Single-Reader/Single-Writer, Single-Thread Only**: Reads and writes are fully serialized; there are no concurrent readers or writers, no savepoints or isolation levels, and a `NanoDb` must not be shared across threads
 4. **Primary-Key Index Only**: One B+tree key column; no secondary indexes
 5. **No Foreign Key Constraints**: Referential integrity must be managed manually
 6. **Schema Migration Loses Data**: Changing the model or key drops and recreates the table
@@ -880,6 +940,14 @@ public class MyDb extends NanoDb {
 ---
 
 ## API Reference Summary
+
+### NanoDb Methods
+
+| Method | Description |
+|--------|-------------|
+| `transaction(Function<Pager, T> work)` | Run `work` atomically and return its result |
+| `runTransaction(Consumer<Pager> work)` | Run `work` atomically for side effects |
+| `close()` | Sync the WAL and close the database |
 
 ### Table<T> Methods
 

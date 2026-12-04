@@ -1,11 +1,8 @@
-package org.nanodb.utils;
+package org.nanodb.utils.serializer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.nanodb.internal.primitives.Int32Type;
-import org.nanodb.internal.primitives.DataType;
-import org.nanodb.utils.Reader;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
