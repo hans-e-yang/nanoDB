@@ -1,6 +1,7 @@
-package org.nanodb.utils;
+package org.nanodb.utils.serializer;
 
 import org.nanodb.internal.primitives.DataType;
+import org.nanodb.utils.ByteExtensions;
 
 import java.util.ArrayList;
 import java.util.List;
