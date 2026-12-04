@@ -81,7 +81,9 @@ public class PageIO implements Pager, PageRecorder {
             updateFileSize();
 
             // Allocation loads the bitmap pages, so it must run after recovery.
-            this.allocator = new PageAllocator(this);
+            // Place it in a transaction so its bitmap writes are WAL-logged
+            // and have a clean undo baseline.
+            transaction(x -> this.allocator = new PageAllocator(this));
         } catch (IOException | RuntimeException e) {
             Closeables.closeAll(e, openedWal, openedFile);
             throw e;
@@ -192,9 +194,9 @@ public class PageIO implements Pager, PageRecorder {
 
     @Override
     public Pager begin() {
-        // Quite messy to seperate page from allocator count like this, but temporarily have it this way
         if (!transaction.isOngoing()) {
-            allocatorBitmapCount = allocator.bitmapCount();
+            // The allocator is still bootstrapping during construction.
+            allocatorBitmapCount = allocator == null ? 0 : allocator.bitmapCount();
         }
         transaction.begin();
         return this;
@@ -205,6 +207,7 @@ public class PageIO implements Pager, PageRecorder {
     public void commit() {
         if (transaction.commit()) {
             commit(transaction.getAllPendingPages());
+            transaction.end();
         }
     }
 
@@ -232,19 +235,18 @@ public class PageIO implements Pager, PageRecorder {
         }
     }
 
-    /** Reverts the transaction's pages and drops bitmap pages it added. */
-    public void rollback(Collection<Page> pendingPages) {
-        for (Page page : pendingPages) {
-            page.undo();
-        }
-        allocator.restoreBitmapCount(allocatorBitmapCount);
-    }
-
     @Override
     public void rollback() {
-        transaction.rollback();
-        // rollback the allocator as well since the bitmap linked list are in memory and may point to invalid pages
+        if (!transaction.isOngoing()) {
+            return;
+        }
 
+        transaction.rollback();
+        // The bitmap list lives in memory, so drop any bitmap pages the
+        // transaction added after this snapshot.
+        if (allocator != null) {
+            allocator.restoreBitmapCount(allocatorBitmapCount);
+        }
     }
 
     /**

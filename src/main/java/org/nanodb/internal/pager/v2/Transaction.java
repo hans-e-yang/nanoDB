@@ -5,7 +5,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Stores pending pages and acts as storage for the current transaction
+ * Stores pending pages and acts as storage for the current transaction.
+ * The transaction is a flat transaction, nested begins cause depth to increase and every commit decreases depth.
+ * When depth is 0, commit all transactions at once (basically equal to the outermost transaction).
+ * A rollback will rollback the outermost transaction into the initial state.
  */
 public class Transaction {
     private final Map<Integer, Page> pendingSet = new HashMap<>();
@@ -36,7 +39,8 @@ public class Transaction {
      * @see org.nanodb.internal.pager.v2.api.Pager#commit()
      */
     public boolean commit() {
-        if (depth > 1) { depth--; }
+        if (depth == 0) return false; // No ongoing transactions mean no commits
+        if (depth >= 1) { depth--; }
         return depth == 0;
     }
 
@@ -44,6 +48,10 @@ public class Transaction {
         for (Page page : getAllPendingPages()) {
             page.undo();
         }
+        end();
+    }
+
+    public void end() {
         pendingSet.clear();
         depth = 0;
     }

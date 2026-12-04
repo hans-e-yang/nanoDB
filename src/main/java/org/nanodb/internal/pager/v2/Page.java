@@ -232,10 +232,12 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
         }
 
         byte[] before = new byte[length];
+
+        // Make sure write succeeds before appending undolist
+        if (this.writer != null) writer.onWrite(this);
         buffer.get(offset, before);
         undo.add(new Undo(offset, before));
 
-        if (this.writer != null) writer.onWrite(this);
     }
 
     private record Undo(int offset, byte[] bytes) {

@@ -1,5 +1,7 @@
 package org.nanodb.internal.pager.v2.api;
 
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 
 /**
@@ -30,6 +32,31 @@ public interface Pager extends AutoCloseable {
 
     void sync();
 
-    @Override
+    @Override 
     void close();
+
+    default <T> T transaction(Function<Pager, T> f) {
+        Pager tx = this.begin();
+
+        try {
+            T result = f.apply(tx);
+            tx.commit();
+            return result;
+        } catch (Error | Exception e) {
+            tx.rollback();
+            throw e;
+        }
+    }
+
+    default void runTransaction(Consumer<Pager> f) {
+        Pager tx = this.begin();
+
+        try {
+            f.accept(tx);
+            tx.commit();
+        } catch (Error | Exception e) {
+            tx.rollback();
+            throw e;
+        }
+    }
 }
