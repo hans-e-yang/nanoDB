@@ -129,15 +129,24 @@ The record is built in one reusable direct buffer and written with a single chan
 5. Clear `.dblwr` and truncate the WAL.
 6. Move the pages from the dirty set to the clean LRU cache.
 
-The doublewrite file exists because a page write can tear. Each slot is `u32 pageId` plus one full page image, with a CRC trailer over the whole file. Virtual pages are skipped: they are zero-filled in memory and do not replace an existing on-disk image, so they cannot tear one.
+The doublewrite file exists because a page write can tear. Each slot is `u32 pageId` plus one full page image, with a CRC trailer over the whole file. 
+
+#### Virtual Page Doublewrite skip optimization
+Virtual pages are not written into doublewrite because their base data is zero-filled. Therefore, recovery doesn't need to read their data off the disk.
+This optimization skips an extra write for heavy appends and inserts causing new pages.
+The tradeoff is that this means that WAL is always more updated than the doublewrite file, because WAL contains both information on existing and new pages 
+meanwhile the doublewrite file only contains the most updated copy of existing pages in the .db file. 
+This means that the WAL file must be truncated only after the doublewrite file is deleted so that the recovery always has the most updated information.
+This also means that the WAL entries must be idempotent, otherwise if a crash occurs between the doublewrite clear and WAL truncation, WAL will replay over the
+disk pages.
 
 ### 1.8 Recovery
 
 `RecoveryService` runs during `PageIO` construction, before normal paging starts:
 
 1. Read the doublewrite map.
-2. Parse every committed WAL record and replay its diffs, starting from the doublewrite image when one exists.
-3. If the doublewrite was non-empty, write every recovered page to the data file, force, and clear the journal.
+2. Parse every committed WAL record and replay its diffs, mainly to recreate the state of the dirty pages for both existing and virtual.
+3. If the doublewrite was non-empty (meaning that all existing dirty pages have been persisted), write every recovered page to the data file, force, and clear the journal.
 4. Otherwise, mark WAL-recovered pages dirty and run the normal sync path.
 
 #### Why replay is safe
@@ -355,7 +364,7 @@ A schema is a `StructType`: an ordered list of `(column name, DataType)` pairs. 
 
 This is the format stored in the metadata table's `d` column.
 
-### 3.4 Transactions across layers
+### 3.4 Transactions across layers (#Todo wire tranasctions up the pager)
 
 There are three nested wrappers over the same pager transaction:
 
@@ -462,7 +471,9 @@ The ORM does not parse lambdas or Java source. A lambda in an update function is
 ## Known work in progress
 
 - B+tree leaves are never merged, rebalanced, or unlinked when they become empty.
-- B+tree updates rewrite the whole row and cannot change the key.
+- Although the WAL records are differential to save space and reduce write amplification in the pager level, the table level operations haven't optimized for this:
+    - B+tree updates rewrite the whole row and cannot change the key.
+    - Heap table updates rewrite the entire page.
 - No secondary indexes; only the primary-key column can prune a scan.
 - Single active transaction per pager; no MVCC or concurrent writers.
 - The WAL is not forced on every commit, so durability is guaranteed at `sync()`/`close()`/checkpoint rather than at `commit()`.
