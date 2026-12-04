@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class NanoDb implements AutoCloseable {
 
@@ -85,6 +87,20 @@ public class NanoDb implements AutoCloseable {
             }
             throw e;
         }
+    }
+
+    /**
+     * Runs {@code work} in a transaction and returns its result. Use this to
+     * group several table operations into one atomic unit; nested calls join
+     * the outermost transaction.
+     */
+    public <T> T transaction(Function<Pager, T> work) {
+        return pager.transaction(work);
+    }
+
+    /** Transaction variant for work that does not produce a value. */
+    public void runTransaction(Consumer<Pager> work) {
+        pager.runTransaction(work);
     }
 
     /**

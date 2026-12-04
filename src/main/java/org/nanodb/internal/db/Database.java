@@ -69,41 +69,50 @@ public class Database extends Db {
 
         TableKind kind = keyColumn == null ? TableKind.HEAP : TableKind.BTREE;
         TableDefinition definition = new TableDefinition(schema, kind);
-        InternalTable newTable = this.tableFactory.createNew(definition, keyColumn);
 
-        // The key itself lives in the B+tree header; the catalog only records
-        // which implementation the table uses.
-        Map<String, Object> tableDefinition = new HashMap<>(Map.of(
-            NAME_FIELD, tableName,
-            PTR_FIELD, newTable.getInitialId(),
-            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema),
-            KIND_FIELD, kind.code()
-        ));
-        metadata.insert(tableDefinition);
+        // Allocating the table and recording it in the catalog must be one
+        // atomic unit: never leave a table whose metadata write failed.
+        return transaction(tx -> {
+            InternalTable newTable = this.tableFactory.createNew(definition, keyColumn);
 
-        // Also add to memory
-        tables.put(tableName, newTable);
-        return true;
+            // The key itself lives in the B+tree header; the catalog only records
+            // which implementation the table uses.
+            Map<String, Object> tableDefinition = new HashMap<>(Map.of(
+                NAME_FIELD, tableName,
+                PTR_FIELD, newTable.getInitialId(),
+                DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema),
+                KIND_FIELD, kind.code()
+            ));
+            metadata.insert(tableDefinition);
+
+            // Also add to memory
+            tables.put(tableName, newTable);
+            return true;
+        });
     }
 
     @Override
     public boolean dropTable(String tableName) {
         if (!tables.containsKey(tableName)) return false;
-        // clear table
-        InternalTable table = this.tables.get(tableName);
-        table.clear();
 
-        // remove from metadata where name equal tablename
-        try {
-            metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
-        } catch (MissingWhereConditionException e) {
-            throw new NanoDBException("Failed to delete table metadata", e);
-        }
+        // Clearing the data and removing the catalog row must commit together.
+        return transaction(tx -> {
+            // clear table
+            InternalTable table = this.tables.get(tableName);
+            table.clear();
 
-        // remove from memory too
-        this.tables.remove(tableName);
+            // remove from metadata where name equal tablename
+            try {
+                metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
+            } catch (MissingWhereConditionException e) {
+                throw new NanoDBException("Failed to delete table metadata", e);
+            }
 
-        return true;
+            // remove from memory too
+            this.tables.remove(tableName);
+
+            return true;
+        });
     }
 
     @Override

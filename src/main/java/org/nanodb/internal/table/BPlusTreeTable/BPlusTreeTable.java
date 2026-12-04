@@ -46,8 +46,9 @@ public class BPlusTreeTable extends InternalTable {
      * @return
      */
     public static BPlusTreeTable create(Pager pager, StructType schema, String key) {
-        var newPage = pager.createPage();
-        return createAt(pager, schema, key, newPage.getId());
+        // The caller owns the transaction: the header and root page must commit
+        // or roll back together with whatever else the caller is creating.
+        return createAt(pager, schema, key, pager.createPage().getId());
     }
 
     /**
@@ -56,17 +57,16 @@ public class BPlusTreeTable extends InternalTable {
      * initial page.
      */
     public static BPlusTreeTable createAt(Pager pager, StructType schema, String key, int headerPageId) {
-        return pager.transaction(tx -> {
-            var header = new BPlusTreeHeader(pager.readPage(headerPageId));
-            var rootPage = pager.createPage();
+        // Must run inside a transaction; see create().
+        var header = new BPlusTreeHeader(pager.readPage(headerPageId));
+        var rootPage = pager.createPage();
 
-            header.writeRootId(rootPage.getId());
-            header.writeKeyColumn(key);
+        header.writeRootId(rootPage.getId());
+        header.writeKeyColumn(key);
 
-            var root = new InternalNode(rootPage, schema, key);
-            root.initialize();
-            return new BPlusTreeTable(pager, schema, headerPageId);
-        });
+        var root = new InternalNode(rootPage, schema, key);
+        root.initialize();
+        return new BPlusTreeTable(pager, schema, headerPageId);
     }
 
 

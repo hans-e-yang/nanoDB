@@ -26,10 +26,12 @@ public class TableFactory {
         if (def.kind().equals(TableKind.BTREE) && keyColumn == null) {
             throw new NanoDBException("B+Tree Tables must have a primary key column");
         }
-        return switch (def.kind()) {
-            case HEAP -> new HeapTable(pager, def.schema());
-            case BTREE -> BPlusTreeTable.create(pager, def.schema(), keyColumn);
-        };
+        // Allocating the table's first pages is one unit of work: if any part
+        // fails, the pages it claimed must be rolled back together.
+        return pager.transaction(tx -> switch (def.kind()) {
+            case HEAP -> new HeapTable(tx, def.schema());
+            case BTREE -> BPlusTreeTable.create(tx, def.schema(), keyColumn);
+        });
     }
 
     public InternalTable get(int pageId, TableDefinition def) {
@@ -49,6 +51,6 @@ public class TableFactory {
 
         return header.isInitialized()
                 ? get(initial, new TableDefinition(schema, TableKind.BTREE))
-                : BPlusTreeTable.createAt(pager, schema, keyColumn, initial);
+                : pager.transaction(tx -> BPlusTreeTable.createAt(tx, schema, keyColumn, initial));
     }
 }

@@ -50,7 +50,7 @@ public class StorageIntegrationTest {
     @Test
     @DisplayName("Table persists data across pager operations")
     void testDataPersistenceAcrossChunks() throws Exception {
-        HeapTable table = new HeapTable(pager, schema);
+        HeapTable table = pager.transaction(tx -> new HeapTable(tx, schema));
         
         // Insert data that spans multiple chunks
         List<Map<String, Object>> largeDataset = new ArrayList<>();
@@ -72,7 +72,7 @@ public class StorageIntegrationTest {
     @Test
     @DisplayName("Table handles chunk boundary conditions correctly")
     void testChunkBoundaryConditions() throws Exception {
-        HeapTable table = new HeapTable(pager, schema);
+        HeapTable table = pager.transaction(tx -> new HeapTable(tx, schema));
         
         // Calculate exact capacity to test boundary
         int recordSize = schema.byteSize();
@@ -98,7 +98,7 @@ public class StorageIntegrationTest {
     @Test
     @DisplayName("Concurrent operations maintain data integrity")
     void testConcurrentOperations() throws Exception {
-        HeapTable table = new HeapTable(pager, schema);
+        HeapTable table = pager.transaction(tx -> new HeapTable(tx, schema));
         
         // Insert initial data
         List<Map<String, Object>> initial = new ArrayList<>();
