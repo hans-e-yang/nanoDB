@@ -11,11 +11,12 @@ import java.util.Collection;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PagerIOException;
-import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.v2.PageAllocator;
 import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.internal.pager.v2.Transaction;
+import org.nanodb.internal.pager.v2.api.PageRecorder;
 import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.utils.Closeables;
 import org.nanodb.utils.NioUtil;
 
@@ -26,7 +27,7 @@ import org.nanodb.utils.NioUtil;
  * the doublewrite/sync path, and {@link RecoveryService} rebuilds the data file
  * on open. PageIO only wires them together and exposes the {@link Pager} API.</p>
  */
-public class PageIO implements Pager {
+public class PageIO implements Pager, PageRecorder {
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
 
     /** underlying .db file */
@@ -46,7 +47,7 @@ public class PageIO implements Pager {
     private PageAllocator allocator;
 
     /** The one active transaction, or null when writes go straight to this pager. */
-    private Transaction activeTransaction;
+    private Transaction transaction = new Transaction();
 
     /** Allocator bitmap count when the root transaction began. */
     private int allocatorBitmapCount;
@@ -130,49 +131,33 @@ public class PageIO implements Pager {
         fileSize = file.size();
     }
 
-    /**
-     * Records the page as a dirty page. <br>
-     * If page caching later exists, need to remove the page from the cache too 
-     * @param page - Page
-     */
-    public void markPending(Page page) {
-        if (activeTransaction != null) {
-            activeTransaction.markPending(page);
-            return;
-        }
-
-        cache.markDirty(page);
-    }
-
-    /** Registers a transaction pager, or resumes it after a commit. */
-    public void beginTransaction(Transaction transaction) {
-        if (activeTransaction != null && activeTransaction != transaction) {
-            throw new IllegalStateException("Another transaction is already open");
-        }
-        activeTransaction = transaction;
-        allocatorBitmapCount = allocator.bitmapCount();
-    }
-
-    public void endTransaction(Transaction transaction) {
-        if (activeTransaction == transaction) {
-            activeTransaction = null;
-        }
-    }
 
     // =======================
     // Main Functions
     // =======================
+
+    /**
+     * Marks page as edited in the current transaction
+     * @param page - Page
+     */
+    public void onWrite(org.nanodb.internal.pager.v2.api.Page page) {
+        if (!transaction.isOngoing()) {
+            throw new NanoDBException("Transaction must be on to write to disk!");
+        }
+        transaction.markPage((Page) page);
+    }
+
     /** Reads a single page in the database.  <br>
      * A page generally comes from the file itself, but in certain cases it might be derived from another source: <br>
+     *  - if the page is written in the current transaction, but not yet persisted into WAL <br>
      *  - if the page has been written to (dirty): It will be read from the dirty page memory cache <br>
      *  - if the page doesn't exist (out of file): An in-memory page will be returned but db file will remain unchanged until a commit and sync is applied <br>
     */
     @Override
     public Page readPage(int id) {
-        Page cached = cache.get(id);
-        if (cached != null) {
-            return cached.seek(0);
-        }
+        Page cached = transaction.getPage(id);
+        if (cached == null) {cached = cache.get(id);}
+        if (cached != null) {return cached.seek(0);}
 
         // Pages past the file end are zero-filled and only become durable on sync.
         if (pageOffset(id) >= fileSize) {
@@ -206,18 +191,20 @@ public class PageIO implements Pager {
     }
 
     @Override
-    public Transaction begin() {
-        if (activeTransaction == null) {
-            new Transaction(this);
+    public Pager begin() {
+        // Quite messy to seperate page from allocator count like this, but temporarily have it this way
+        if (!transaction.isOngoing()) {
+            allocatorBitmapCount = allocator.bitmapCount();
         }
-        return activeTransaction;
+        transaction.begin();
+        return this;
     }
 
     /** Commits through the active transaction; there is nothing to commit otherwise. */
     @Override
     public void commit() {
-        if (activeTransaction != null) {
-            activeTransaction.commit();
+        if (transaction.commit()) {
+            commit(transaction.getAllPendingPages());
         }
     }
 
@@ -248,16 +235,16 @@ public class PageIO implements Pager {
     /** Reverts the transaction's pages and drops bitmap pages it added. */
     public void rollback(Collection<Page> pendingPages) {
         for (Page page : pendingPages) {
-            page.revert();
+            page.undo();
         }
         allocator.restoreBitmapCount(allocatorBitmapCount);
     }
 
     @Override
     public void rollback() {
-        if (activeTransaction != null) {
-            activeTransaction.rollback();
-        }
+        transaction.rollback();
+        // rollback the allocator as well since the bitmap linked list are in memory and may point to invalid pages
+
     }
 
     /**
@@ -272,7 +259,7 @@ public class PageIO implements Pager {
      */
     @Override
     public void sync() {
-        if (activeTransaction != null) {
+        if (transaction.isOngoing()) {
             throw new IllegalStateException("Cannot sync while a transaction is open");
         }
         syncInternal();
@@ -290,7 +277,7 @@ public class PageIO implements Pager {
 
     @Override
     public void close() {
-        if (activeTransaction != null) {rollback();}
+        if (transaction.isOngoing()) {rollback();}
         sync();
         IOException failure = null;
         failure = Closeables.close(file, failure);
@@ -350,5 +337,4 @@ public class PageIO implements Pager {
     private long pageOffset(int id) {
         return (long) PageHeader.HEADER_SIZE + (long) id * pageSize;
     }
-
 }

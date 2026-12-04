@@ -20,7 +20,7 @@ public interface Pager extends AutoCloseable {
 
     int getPageSize();
 
-    /** Starts a transaction, or returns the active one. */
+    /** Starts a transaction */
     Pager begin();
 
     void commit();
