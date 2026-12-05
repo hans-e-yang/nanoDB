@@ -18,33 +18,40 @@ public class RecoveryService {
     private final FileChannel file;
     private final int pageSize;
     private final WalWriter walWriter;
+    private final DoubleWrite dbWrite;
     private final SyncService syncService;
     private final PageCache cache;
 
-    public RecoveryService(FileChannel file, int pageSize, WalWriter walWriter,
-                           SyncService syncService, PageCache cache) {
+    public RecoveryService(FileChannel file, int pageSize, DoubleWrite dbWrite,
+                            WalWriter walWriter, SyncService syncService, PageCache cache) {
         this.file = file;
         this.pageSize = pageSize;
         this.walWriter = walWriter;
+        this.dbWrite = dbWrite;
         this.syncService = syncService;
         this.cache = cache;
     }
 
+    // Recovers the DB state from the doublewrite and WAL files
     public void recover() throws IOException {
-        Map<Integer, Page> doublewritePages = syncService.readDoubleWrite();
-        boolean hasDoubleWrite = !doublewritePages.isEmpty();
-        Map<Integer, Page> recovered = new HashMap<>(doublewritePages);
+        Map<Integer, Page> recovered = new HashMap<>(dbWrite.read());
+        boolean hasDoubleWrite = !recovered.isEmpty();
 
+        // Loop over the WAL logs and apply all the logs
+        // Since applying all the logs to the newer Doublewrite page will be idempotent, rewriting to doublewrite page doesn't affect the data
         for (WalWriter.WalLog log : walWriter.read()) {
             for (WalWriter.WalPage walPage : log.pages()) {
                 Page page = recovered.get(walPage.id());
+
                 if (page == null) {
+                    // Virtual page optimization: new pages have a base value of all zeros
                     page = walPage.isVirtual()
                             ? new Page(walPage.id(), ByteBuffer.allocate(pageSize), null, true)
                             : readPage(walPage.id());
                     recovered.put(walPage.id(), page);
-                }
 
+                }
+                // Apply all the diffs into the page
                 for (WalWriter.WalDiff diff : walPage.diffs()) {
                     page.writeBytes(diff.offset(), diff.data());
                 }
@@ -52,12 +59,15 @@ public class RecoveryService {
         }
 
         if (hasDoubleWrite) {
+            // No need to rewrite doublewrite again if it has been persisted
+            // Db is already protected from torn page 
             for (Page page : recovered.values()) {
-                NioUtil.writeFully(file, ByteBuffer.wrap(page.getData()), pageOffset(page.getId()));
+                NioUtil.writeFully(file, page.getBuffer().clear(), pageOffset(page.getId()));
             }
             file.force(true);
             syncService.clearJournal();
         } else if (!recovered.isEmpty()) {
+            // Otherwise, after we recreate the in-memory state, go through the normal sync path
             for (Page page : recovered.values()) {
                 cache.markDirty(page);
             }

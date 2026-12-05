@@ -12,6 +12,7 @@ import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.utils.NioUtil;
 
 /**
+ * Syncs current changes into the underlying DB file.
  * Writes dirty pages to the data file through the doublewrite file, then moves
  * them to the clean cache and truncates the WAL.
  */
@@ -31,36 +32,34 @@ public class SyncService {
         this.cache = cache;
     }
 
+    /** 
+     * Syncs all dirty pages in memory into disk.
+     * The dirty pages are the most recent version of the page, 
+     * meanwhile the WAL holds the transaction logs of differences from the page in the db with the current version.
+     */ 
     public void sync() {
         if (!cache.hasDirty()) {
             return;
         }
 
         try {
+            // Persist the WAL and write the doublewrite
             walWriter.force();
             doubleWrite.write(cache.dirtyPages());
 
+            // Write all the pages into disk
             for (Page page : cache.dirtyPages()) {
                 ByteBuffer pageData = page.getBuffer().duplicate().clear();
-                pageData.limit(pageSize);
                 NioUtil.writeFully(file, pageData, pageOffset(page.getId()));
             }
             file.force(true);
 
-            doubleWrite.write(List.of());
-            walWriter.truncate();
+            clearJournal();
         } catch (IOException e) {
             throw new PagerIOException("Failed to sync pages", e);
         }
 
-        for (Page page : cache.dirtyPages()) {
-            page.commit();
-        }
         cache.dirtyToClean();
-    }
-
-    Map<Integer, Page> readDoubleWrite() throws IOException {
-        return doubleWrite.read();
     }
 
     void clearJournal() throws IOException {

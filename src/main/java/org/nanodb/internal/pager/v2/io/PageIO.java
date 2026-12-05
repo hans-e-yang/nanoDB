@@ -8,6 +8,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.Collection;
 
+import org.nanodb.DbSettings;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.exceptions.PagerIOException;
@@ -25,7 +26,8 @@ import org.nanodb.utils.NioUtil;
  *
  * <p>{@link PageCache} owns the clean/dirty page sets, {@link SyncService} owns
  * the doublewrite/sync path, and {@link RecoveryService} rebuilds the data file
- * on open. PageIO only wires them together and exposes the {@link Pager} API.</p>
+ * on open. PageIO wires them together, exposes the {@link Pager} API, and 
+ * handles transactions (although {@link Transaction} holds the pending pages and transaction depth state).</p>
  */
 public class PageIO implements Pager, PageRecorder {
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
@@ -39,17 +41,17 @@ public class PageIO implements Pager, PageRecorder {
 
     /** WAL log manager */
     private final WalWriter walWriter;
-
     private final PageCache cache = new PageCache();
     private final SyncService syncService;
     private final RecoveryService recoveryService;
+
+    private final DbSettings settings;
 
     private PageAllocator allocator;
 
     /** The one active transaction, or null when writes go straight to this pager. */
     private Transaction transaction = new Transaction();
-
-    /** Allocator bitmap count when the root transaction began. */
+    /** Allocator bitmap count when the root transaction began. Tbh this should also better be in transaction. */
     private int allocatorBitmapCount;
 
     private int pageSize;
@@ -59,8 +61,13 @@ public class PageIO implements Pager, PageRecorder {
     }
 
     public PageIO(String filePath, int pageSize) throws IOException {
+        this(filePath, pageSize, DbSettings.DEFAULT_SETTINGS);
+    }
+
+    public PageIO(String filePath, int pageSize, DbSettings settings) throws IOException {
         FileChannel openedFile = null;
         WalWriter openedWal = null;
+        this.settings = settings;
 
         try {
             openedFile = openLockedFile(filePath);
@@ -74,7 +81,7 @@ public class PageIO implements Pager, PageRecorder {
             walWriter = openedWal;
 
             syncService = new SyncService(file, this.pageSize, doubleWrite, walWriter, cache);
-            recoveryService = new RecoveryService(file, this.pageSize, walWriter, syncService, cache);
+            recoveryService = new RecoveryService(file, this.pageSize, doubleWrite, walWriter, syncService, cache);
 
             updateFileSize();
             recoveryService.recover();
@@ -220,15 +227,20 @@ public class PageIO implements Pager, PageRecorder {
         boolean checkpoint;
         try {
             walWriter.append(pendingPages);
+            if (settings.fullDurability()) {
+                walWriter.force();
+            }
             checkpoint = walWriter.size() >= MAX_WAL_SIZE;
         } catch (IOException e) {
             throw new PagerIOException("Failed to commit WAL", e);
         }
 
+        // after transactions are already persisted in WAL, no need for undolist in pages anymore
         for (Page page : pendingPages) {
             page.commit();
             cache.markDirty(page);
         }
+
 
         if (checkpoint) {
             syncInternal();

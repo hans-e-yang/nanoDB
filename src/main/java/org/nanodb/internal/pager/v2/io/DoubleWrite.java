@@ -86,7 +86,9 @@ public class DoubleWrite {
         }
     }
 
-    /** Reads the doublewrite file into a page-id to page map. */
+    /** Reads the doublewrite file into a page-id to page map. 
+     * @return empty map if doublewrite is nonexistent or invalid, otherwise Map consisting of doublewrited pages 
+     */
     public Map<Integer, Page> read() throws IOException {
         if (Files.notExists(path)) {
             return Map.of();

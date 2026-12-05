@@ -106,7 +106,7 @@ public class WalWriter implements AutoCloseable {
 
     /** Makes the WAL durable. PageIO decides when to call this. */
     public void force() throws IOException {
-        file.force(false);
+        file.force(true);
     }
 
     /** Current WAL size in bytes. */

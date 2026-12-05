@@ -3,6 +3,7 @@ package org.nanodb.internal.db;
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.DbSettings;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
@@ -36,6 +37,9 @@ public class Database extends Db {
     }
 
     public Database(Pager pager) {
+        this(pager, DbSettings.DEFAULT_SETTINGS);
+    }
+    public Database(Pager pager, DbSettings settings) {
         super(new TableFactory(pager));
         this.metadata = this.tableFactory.getOrCreateInitial(tableDefinitionType, NAME_FIELD);
 
