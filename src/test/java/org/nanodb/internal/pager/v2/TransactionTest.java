@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.nanodb.internal.pager.v2.api.Pager;
@@ -100,7 +101,8 @@ public class TransactionTest {
     }
 
     /**
-     * A page becomes non-virtual at its first commit and must stay that way.
+     * Regression: a page becomes non-virtual at its first commit and must stay
+     * that way.
      *
      * <p>Commit is the WAL boundary: it appends the page's record and clears
      * the undo baseline. The first record of a new page is flagged virtual so
@@ -115,6 +117,7 @@ public class TransactionTest {
      * {@link PageIO#close()} (which would sync) to simulate a crash.</p>
      */
     @Test
+    @Tag("regression")
     public void recoveryKeepsCommittedBytesWhenLaterCommitReusesCachedPage(@TempDir Path dir) throws Exception {
         Path db = dir.resolve("stale-virtual.ndb");
         Path wal = dir.resolve("stale-virtual.ndb.wal");
@@ -146,6 +149,100 @@ public class TransactionTest {
                     "recovery must preserve bytes from the earlier commit");
             assertEquals(33, recovered.seek(4).read(INT32),
                     "recovery must apply the WAL diff from the later commit");
+        }
+    }
+
+    /**
+     * Regression: recovered pages must behave like any other page, so a write
+     * in a later transaction has to be logged and survive the next reopen.
+     *
+     * <p>Recovery rebuilds pages from the WAL with no {@link PageRecorder}. If
+     * those pages stay in the cache, later transaction writes never reach the
+     * transaction's pending set, so they are neither WAL-logged nor marked
+     * dirty and are dropped on close. This test writes after recovery,
+     * commits, and reopens a second time.</p>
+     */
+    @Test
+    @Tag("regression")
+    public void writeAfterRecoverySurvivesReopen(@TempDir Path dir) throws Exception {
+        Path db = dir.resolve("after-recovery.ndb");
+        Path wal = dir.resolve("after-recovery.ndb.wal");
+        Path crashedDb = dir.resolve("crashed-after-recovery.ndb");
+        Path crashedWal = dir.resolve("crashed-after-recovery.ndb.wal");
+        int id;
+
+        try (PageIO pager = new PageIO(db.toString(), 4096)) {
+            Pager first = pager.begin();
+            id = first.createPage().getId();
+            write(first, id, 11);
+            first.commit();
+            pager.sync();
+
+            Pager second = pager.begin();
+            write(second, id, 22);
+            second.commit(); // WAL only; recovery rebuilds this page
+
+            // Simulate a crash before close() flushes the page and drops the WAL.
+            Files.copy(db, crashedDb, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(wal, crashedWal, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        try (PageIO recovered = new PageIO(crashedDb.toString(), 4096)) {
+            assertEquals(22, read(recovered, id), "setup: WAL replay must run");
+
+            Pager tx = recovered.begin();
+            write(tx, id, 33);
+            tx.commit();
+        }
+
+        try (PageIO reopened = new PageIO(crashedDb.toString(), 4096)) {
+            assertEquals(33, read(reopened, id),
+                    "a write after recovery must be logged and survive reopen");
+        }
+    }
+
+    /**
+     * Regression: rolling back after recovery must restore the recovered
+     * bytes, not the pre-crash page image.
+     *
+     * <p>When recovery pages are cached, their replay undo entries can leak
+     * into a later transaction, so a rollback rewinds past the recovered state.
+     * The page must instead be rebuilt from the durable file with a clean undo
+     * baseline before later transactions touch it.</p>
+     */
+    @Test
+    @Tag("regression")
+    public void rollbackAfterRecoveryRestoresRecoveredBytes(@TempDir Path dir) throws Exception {
+        Path db = dir.resolve("rollback-after-recovery.ndb");
+        Path wal = dir.resolve("rollback-after-recovery.ndb.wal");
+        Path crashedDb = dir.resolve("crashed-rollback-after-recovery.ndb");
+        Path crashedWal = dir.resolve("crashed-rollback-after-recovery.ndb.wal");
+        int id;
+
+        try (PageIO pager = new PageIO(db.toString(), 4096)) {
+            Pager first = pager.begin();
+            id = first.createPage().getId();
+            write(first, id, 11);
+            first.commit();
+            pager.sync();
+
+            Pager second = pager.begin();
+            write(second, id, 22);
+            second.commit(); // WAL only; recovery rebuilds this page
+
+            Files.copy(db, crashedDb, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(wal, crashedWal, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        try (PageIO recovered = new PageIO(crashedDb.toString(), 4096)) {
+            assertEquals(22, read(recovered, id), "setup: WAL replay must run");
+
+            Pager tx = recovered.begin();
+            write(tx, id, 33);
+            tx.rollback();
+
+            assertEquals(22, read(recovered, id),
+                    "rollback must restore the recovered bytes");
         }
     }
 

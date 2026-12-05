@@ -52,4 +52,12 @@ public class PageCache {
         }
         dirtyPages.clear();
     }
+
+    /** Drops pages from both caches so the next read rebuilds them from the data file. */
+    public void evictAll(Collection<Integer> ids) {
+        for (int id : ids) {
+            cleanPages.remove(id);
+            dirtyPages.remove(id);
+        }
+    }
 }

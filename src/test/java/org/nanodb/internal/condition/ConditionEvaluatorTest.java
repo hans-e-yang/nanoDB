@@ -141,4 +141,66 @@ public class ConditionEvaluatorTest {
         assertTrue(ConditionEvaluator.evaluate(condition, row));
         assertFalse(ConditionEvaluator.evaluate(condition, Map.of("age", 10, "name", "Bob", "id", 1)));
     }
+
+    private boolean matches(Condition condition) {
+        return ConditionEvaluator.evaluate(condition, row);
+    }
+
+    @Test
+    public void comparisonFactories() {
+        assertTrue(matches(Condition.eq("id", 1)));
+        assertFalse(matches(Condition.eq("id", 2)));
+
+        assertTrue(matches(Condition.neq("name", "Bob")));
+        assertFalse(matches(Condition.neq("name", "Alice")));
+
+        assertTrue(matches(Condition.gt("age", 29)));
+        assertFalse(matches(Condition.gt("age", 30)));
+
+        assertTrue(matches(Condition.gte("age", 30)));
+        assertFalse(matches(Condition.gte("age", 31)));
+
+        assertTrue(matches(Condition.lt("age", 31)));
+        assertFalse(matches(Condition.lt("age", 30)));
+
+        assertTrue(matches(Condition.lte("age", 30)));
+        assertFalse(matches(Condition.lte("age", 29)));
+
+        assertTrue(matches(Condition.like("name", "lic")));
+        assertFalse(matches(Condition.like("name", "Bob")));
+    }
+
+    @Test
+    public void logicalFactories() {
+        assertTrue(matches(Condition.and(Condition.eq("name", "Alice"), Condition.gte("age", 30))));
+        assertFalse(matches(Condition.and(Condition.eq("name", "Alice"), Condition.lt("age", 30))));
+
+        assertTrue(matches(Condition.or(Condition.eq("name", "Bob"), Condition.eq("id", 1))));
+        assertFalse(matches(Condition.or(Condition.eq("name", "Bob"), Condition.eq("id", 2))));
+
+        assertTrue(matches(Condition.not(Condition.eq("id", 2))));
+        assertFalse(matches(Condition.not(Condition.TRUE)));
+    }
+
+    @Test
+    public void variadicLogicalFactories() {
+        // Empty and() matches everything; empty or() matches nothing.
+        assertTrue(matches(Condition.and()));
+        assertFalse(matches(Condition.or()));
+
+        assertTrue(matches(Condition.and(
+                Condition.gte("age", 18),
+                Condition.neq("name", "Bob"),
+                Condition.like("address.city", "York"))));
+
+        assertTrue(matches(Condition.or(
+                Condition.eq("name", "Bob"),
+                Condition.eq("id", 1),
+                Condition.gt("age", 100))));
+
+        // A single condition is returned unchanged instead of being wrapped.
+        Condition single = Condition.eq("id", 1);
+        assertSame(single, Condition.and(single));
+        assertSame(single, Condition.or(single));
+    }
 }

@@ -1,5 +1,6 @@
 package org.nanodb.orm;
 
+import org.nanodb.DbSettings;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.exception.NanoDBException;
@@ -25,12 +26,16 @@ public class NanoDb implements AutoCloseable {
     private Pager pager;
     private Db db;
 
-    // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
+        this(filename, DbSettings.DEFAULT_SETTINGS);
+    }
+
+    // reflection here
+    public NanoDb(String filename, DbSettings settings) throws IOException, IllegalAccessException {
         // pager etcetc here.
-        pager = new PageIO(filename, CHUNK_SIZE);
+        pager = new PageIO(filename, CHUNK_SIZE, settings);
         try {
-            db = new Database(pager);
+            db = new Database(pager, settings);
 
             // If db not initialized, initialize db?
             Class<? extends NanoDb> dbClass = this.getClass();
