@@ -72,6 +72,12 @@ public class RecoveryService {
                 cache.markDirty(page);
             }
             syncService.sync();
+
+            // The recovered pages were built without a PageRecorder and still
+            // carry their replay undo. They are durable now, so drop them: the
+            // next read rebuilds a normal cached page (recorder and undo
+            // baseline included) from the data file.
+            cache.evictAll(recovered.keySet());
         }
     }
 
