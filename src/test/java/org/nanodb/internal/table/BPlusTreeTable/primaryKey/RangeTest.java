@@ -29,6 +29,18 @@ class RangeTest {
         assertTrue(r(1, true, 10, true).contiguousWith(r(10, true, 20, true)));
     }
 
+    @Test
+    void reversedDisjointRangesAreNotContiguous() {
+        assertFalse(r(5, true, 10, true).contiguousWith(r(1, true, 4, true)));
+        assertFalse(r(1, true, 4, true).contiguousWith(r(5, true, 10, true)));
+    }
+
+    @Test
+    void reversedTouchingRangesAreContiguous() {
+        assertTrue(r(4, true, 10, true).contiguousWith(r(1, true, 4, true)));
+        assertTrue(r(4, false, 10, true).contiguousWith(r(1, true, 4, true)));
+    }
+
     // --- contiguousWith: touching (same value) -----------------------------------
 
     @Test

@@ -28,23 +28,31 @@ public record Range(ExtendedType<?> start, ExtendedType<?> end) {
     }
 
     /**
-     * True when there is no gap between {@code this} (assumed to start no
-     * later than {@code other}) and {@code other}. Overlapping and merely
-     * touching ranges both count as contiguous.
+     * True when there is no gap between {@code this} and {@code other}. 
+     * Overlapping and merely touching ranges both count as contiguous.
      *
      * <p>Keys are treated as continuous, so ranges that merely abut without
      * sharing a point (e.g. {@code [1,4]} and {@code [5,10]}) stay separate;
      * only ranges that overlap or meet at a shared endpoint merge.</p>
      */
     public boolean contiguousWith(Range other) {
-        int c = end.compareTo(other.start);
+        // Put the earlier-starting range first so the check does not depend on
+        // the caller's argument order.
+        Range first = this;
+        Range second = other;
+        if (first.start().compareTo(second.start()) > 0) {
+            first = other;
+            second = this;
+        }
+
+        int c = first.end().compareTo(second.start());
         if (c < 0) {
-            return false; // this ends before other begins
+            return false; // first ends before second begins
         }
         if (c > 0) {
             return true; // they overlap
         }
-        return end.isInclusive() || other.start.isInclusive();
+        return first.end().isInclusive() || second.start().isInclusive();
     }
 
     /**
