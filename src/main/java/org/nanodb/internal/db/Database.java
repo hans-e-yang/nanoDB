@@ -12,6 +12,8 @@ import org.nanodb.utils.serializer.DataTypeSerializer;
 import org.nanodb.utils.Pair;
 
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class Database extends Db {
     private final Map<String, InternalTable> tables = new HashMap<>();
@@ -42,16 +44,20 @@ public class Database extends Db {
     public Database(Pager pager, DbSettings settings) {
         super(new TableFactory(pager));
         this.metadata = this.tableFactory.getOrCreateInitial(tableDefinitionType, NAME_FIELD);
+        loadTables();
+    }
 
-        List<Map<String, Object>> tables;
+    /** Rebuilds the in-memory table map from the committed catalog rows. */
+    private void loadTables() {
+        List<Map<String, Object>> rows;
         try {
-            tables = this.metadata.selectAll();
+            rows = this.metadata.selectAll();
         } catch (MissingWhereConditionException e) {
             throw new NanoDBException("Failed to load tables", e);
         }
 
-        // Load the table definitions
-        for (Map<String, Object> table : tables) {
+        tables.clear();
+        for (Map<String, Object> table : rows) {
             String tableName = (String) table.get(NAME_FIELD);
             Integer tableBlockId = (Integer) table.get(PTR_FIELD);
             StructType tableSchema = (StructType) DataTypeSerializer.getInstance().serialize((byte[]) table.get(DEFINITION_FIELD));
@@ -64,7 +70,26 @@ public class Database extends Db {
             this.tables.put(tableName,
                     this.tableFactory.get(tableBlockId, new TableDefinition(tableSchema, kind)));
         }
+    }
 
+    @Override
+    public <T> T transaction(Function<Pager, T> work) {
+        try {
+            return super.transaction(work);
+        } catch (RuntimeException | Error e) {
+            loadTables();
+            throw e;
+        }
+    }
+
+    @Override
+    public void runTransaction(Consumer<Pager> work) {
+        try {
+            super.runTransaction(work);
+        } catch (RuntimeException | Error e) {
+            loadTables();
+            throw e;
+        }
     }
 
     @Override
