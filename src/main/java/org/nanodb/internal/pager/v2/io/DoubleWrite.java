@@ -13,6 +13,8 @@ import java.util.zip.CRC32;
 
 import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.utils.NioUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Doublewrite service used by {@link PageIO#sync()}.
@@ -26,6 +28,8 @@ import org.nanodb.utils.NioUtil;
  * map when the length or CRC is invalid.</p>
  */
 public class DoubleWrite {
+    private static final Logger LOG = LoggerFactory.getLogger(DoubleWrite.class);
+
     private final Path path;
     private final int pageSize;
     private final int slotSize;
@@ -47,6 +51,7 @@ public class DoubleWrite {
                 StandardOpenOption.TRUNCATE_EXISTING)) {
 
             if (pages.isEmpty()) {
+                LOG.debug("Clearing doublewrite {}", path);
                 file.force(true);
                 return;
             }
@@ -54,6 +59,7 @@ public class DoubleWrite {
             ByteBuffer slot = ByteBuffer.allocateDirect(slotSize);
             CRC32 crc = new CRC32();
             long position = 0;
+            int written = 0;
 
             for (Page page : pages) {
                 // Virtual pages are zero-filled in memory and do not replace an
@@ -70,9 +76,11 @@ public class DoubleWrite {
                 crc.update(slot.duplicate());
                 NioUtil.writeFully(file, slot, position);
                 position += slotSize;
+                written++;
             }
 
             if (position == 0) {
+                LOG.debug("No non-virtual pages to write to doublewrite {}", path);
                 file.force(true);
                 return;
             }
@@ -83,6 +91,7 @@ public class DoubleWrite {
             NioUtil.writeFully(file, crcTrailer, position);
 
             file.force(true);
+            LOG.debug("Wrote {} page image(s) to doublewrite {}", written, path);
         }
     }
 
@@ -91,16 +100,25 @@ public class DoubleWrite {
      */
     public Map<Integer, Page> read() throws IOException {
         if (Files.notExists(path)) {
+            LOG.debug("No doublewrite file at {}", path);
             return Map.of();
         }
 
         long size = Files.size(path);
+        if (size == 0) {
+            LOG.trace("Doublewrite {} is empty", path);
+            return Map.of();
+        }
         if (size < Integer.BYTES) {
+            LOG.warn("Ignoring invalid doublewrite {}: {} bytes is smaller than the CRC trailer",
+                    path, size);
             return Map.of();
         }
 
         long slotsSize = size - Integer.BYTES;
         if (slotsSize % slotSize != 0) {
+            LOG.warn("Ignoring invalid doublewrite {}: {} slot bytes is not a multiple of {}",
+                    path, slotsSize, slotSize);
             return Map.of();
         }
 
@@ -129,10 +147,12 @@ public class DoubleWrite {
 
             ByteBuffer crcTrailer = NioUtil.readFully(file, slotsSize, Integer.BYTES).flip();
             if ((int) crc.getValue() != crcTrailer.getInt()) {
+                LOG.warn("Ignoring doublewrite {}: CRC mismatch", path);
                 return Map.of();
             }
         }
 
+        LOG.debug("Read {} page image(s) from doublewrite {}", pages.size(), path);
         return pages;
     }
 }

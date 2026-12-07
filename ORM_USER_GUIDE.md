@@ -8,9 +8,11 @@ NanoDB ORM (Object-Relational Mapping) is a Java library that provides a type-sa
 
 - **Type-Safe Database Operations**: Work with strongly-typed Java objects
 - **Automatic Schema Management**: Tables are created from your model classes
-- **Destructive Migrations**: Schema or key changes drop and recreate the table
 - **Reflection-Based Mapping**: Minimal configuration required
 - **Field-Level Control**: Annotations for primary keys, ignored fields, and maximum lengths
+
+## Limitations
+- **Destructive Migrations**: Schema or key changes drop and recreate the table
 
 ---
 

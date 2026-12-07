@@ -4,6 +4,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * Stores pending pages and acts as storage for the current transaction.
  * The transaction is a flat transaction, nested begins cause depth to increase and every commit decreases depth.
@@ -11,6 +14,8 @@ import java.util.Map;
  * A rollback will rollback the outermost transaction into the initial state.
  */
 public class Transaction {
+    private static final Logger LOG = LoggerFactory.getLogger(Transaction.class);
+
     private final Map<Integer, Page> pendingSet = new HashMap<>();
 
     private int depth = 0;
@@ -19,8 +24,14 @@ public class Transaction {
         return depth > 0;
     }
 
+    /** Current nesting depth; 0 means no active transaction. */
+    public int depth() {
+        return depth;
+    }
+
     public Transaction begin() {
         depth++;
+        LOG.trace("Transaction begin (depth={})", depth);
         return this;
     }
 
@@ -41,10 +52,12 @@ public class Transaction {
     public boolean commit() {
         if (depth == 0) return false; // No ongoing transactions mean no commits
         if (depth >= 1) { depth--; }
+        LOG.trace("Transaction commit (depth={}, pending={})", depth, pendingSet.size());
         return depth == 0;
     }
 
     public void rollback() {
+        LOG.debug("Rolling back {} pending page(s)", pendingSet.size());
         for (Page page : getAllPendingPages()) {
             page.undo();
         }

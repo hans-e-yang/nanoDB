@@ -4,12 +4,13 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.List;
-import java.util.Map;
 
 import org.nanodb.internal.pager.exceptions.PagerIOException;
 import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.internal.pager.v2.PageHeader;
 import org.nanodb.utils.NioUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Syncs current changes into the underlying DB file.
@@ -17,6 +18,8 @@ import org.nanodb.utils.NioUtil;
  * them to the clean cache and truncates the WAL.
  */
 public class SyncService {
+    private static final Logger LOG = LoggerFactory.getLogger(SyncService.class);
+
     private final FileChannel file;
     private final int pageSize;
     private final DoubleWrite doubleWrite;
@@ -39,8 +42,12 @@ public class SyncService {
      */ 
     public void sync() {
         if (!cache.hasDirty()) {
+            LOG.trace("Sync skipped: no dirty pages");
             return;
         }
+
+        int pageCount = cache.dirtyPages().size();
+        LOG.debug("Syncing {} dirty page(s) through doublewrite", pageCount);
 
         try {
             // Persist the WAL and write the doublewrite
@@ -54,15 +61,18 @@ public class SyncService {
             }
             file.force(true);
 
+            LOG.debug("Data file forced; clearing WAL and doublewrite");
             clearJournal();
         } catch (IOException e) {
             throw new PagerIOException("Failed to sync pages", e);
         }
 
         cache.dirtyToClean();
+        LOG.debug("Sync complete ({} page(s))", pageCount);
     }
 
     void clearJournal() throws IOException {
+        LOG.trace("Clearing doublewrite and truncating WAL");
         doubleWrite.write(List.of());
         walWriter.truncate();
     }

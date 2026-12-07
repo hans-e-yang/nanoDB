@@ -23,7 +23,6 @@ public class BPlusTreeTable extends InternalTable {
     private final int startingBlockId;
     private final BPlusTreeHeader header;
     private final String keyColumn;
-    private InternalNode root;
 
 
     public BPlusTreeTable(Pager pager, StructType schema, int startingBlockId) {
@@ -31,11 +30,17 @@ public class BPlusTreeTable extends InternalTable {
         this.schema = schema;
         this.startingBlockId = startingBlockId;
         this.header = new BPlusTreeHeader(pager.readPage(startingBlockId));
-        var rootId = header.readRootId();
         this.keyColumn = header.readKeyColumn();
+    }
 
-        // Processing the header
-        this.root = (InternalNode) BTreeNode.open(this.pager.readPage(rootId), schema, keyColumn);
+    /**
+     * Resolves the root from the header on every operation. The header page is
+     * reverted by a rollback, so this always sees the committed root instead
+     * of a stale cached node.
+     */
+    private InternalNode root() {
+        var rootId = header.readRootId();
+        return (InternalNode) BTreeNode.open(pager.readPage(rootId), schema, keyColumn);
     }
 
     /**
@@ -85,7 +90,7 @@ public class BPlusTreeTable extends InternalTable {
      * ascending key order, based on the indexes.
      */
     public BTreeCursor cursor(Condition condition) {
-        return new BTreeCursor(pager, schema, keyColumn, root, Ranges.fromCondition(condition, keyColumn));
+        return new BTreeCursor(pager, schema, keyColumn, root(), Ranges.fromCondition(condition, keyColumn));
     }
 
     /**
@@ -93,7 +98,7 @@ public class BPlusTreeTable extends InternalTable {
      * ascending key order, based on the indexes.
      */
     public BTreeCursor cursor(Ranges ranges) {
-        return new BTreeCursor(pager, schema, keyColumn, root, ranges);
+        return new BTreeCursor(pager, schema, keyColumn, root(), ranges);
     }
 
 
@@ -244,7 +249,6 @@ public class BPlusTreeTable extends InternalTable {
 
                 if (newRoot != null) {
                     header.writeRootId(newRoot.pageId());
-                    this.root = newRoot;
                 }
 
                 // The split consumed the cursor's path; re-seek for the next row.
@@ -258,6 +262,7 @@ public class BPlusTreeTable extends InternalTable {
     // Removes all nodes aside from the root 
     @Override
     protected void clearInternal() {
+        var root = root();
         if (root.childCount() > 0) {
             for (int i = 0; i < root.childCount(); i++) {
                 freeSubtree(root.child(i));
@@ -268,6 +273,7 @@ public class BPlusTreeTable extends InternalTable {
 
     // Ensures that the root node contains a leaf, since later operations rely on it
     private void ensureRootHasLeaf() {
+        var root = root();
         if (root.childCount() == 0) {
             LeafNode first = new LeafNode(pager.createPage(), schema, keyColumn);
             first.initialize();

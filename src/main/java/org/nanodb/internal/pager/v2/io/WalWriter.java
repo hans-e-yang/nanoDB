@@ -13,6 +13,8 @@ import java.util.zip.CRC32;
 
 import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.utils.NioUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Append-only redo log of page byte-range diffs.
@@ -45,24 +47,31 @@ import org.nanodb.utils.NioUtil;
  * stops at the first missing CRC or CRC mismatch, so a torn tail is ignored.</p>
  */
 public class WalWriter implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(WalWriter.class);
+
     private static final int INITIAL_BUFFER_SIZE = 64 * 1024;
 
+    private final Path path;
     private final FileChannel file;
     
     // Buffer-vector allocated directly to OS for faster writes
     private ByteBuffer buffer = ByteBuffer.allocateDirect(INITIAL_BUFFER_SIZE);
 
     public WalWriter(Path path) throws IOException {
+        this.path = path;
         file = FileChannel.open(path,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE);
+        LOG.debug("Opened WAL {} ({} bytes)", path, file.size());
     }
 
     /** Appends one transaction record containing every page diff. */
     public void append(Collection<Page> pages) throws IOException {
         long recordStart = file.size();
         buffer.clear();
+
+        LOG.debug("Appending WAL record: {} page(s) at offset {}", pages.size(), recordStart);
 
         // Start the WAL log writing process
         try {
@@ -73,6 +82,9 @@ public class WalWriter implements AutoCloseable {
             for (Page page : pages) {
                 // Each page consists of: ID - DiffCount - Diffs
                 List<int[]> ranges = page.mergedPending();
+
+                LOG.trace("WAL page {}: {} diff(s), virtual={}",
+                        page.getId(), ranges.size(), page.isVirtual());
 
                 putInt(page.getId());
                 putByte((byte) (page.isVirtual() ? 1 : 0));
@@ -91,8 +103,11 @@ public class WalWriter implements AutoCloseable {
 
             putInt(computeCrc());
             buffer.flip();
+            int recordSize = buffer.remaining();
             NioUtil.writeFully(file, buffer, recordStart);
+            LOG.debug("Wrote {} byte(s) to WAL at offset {}", recordSize, recordStart);
         } catch (IOException | RuntimeException e) {
+            LOG.warn("Failed to append WAL record at offset {}; truncating", recordStart, e);
             try {
                 file.truncate(recordStart);
             } catch (IOException truncateFailure) {
@@ -106,6 +121,7 @@ public class WalWriter implements AutoCloseable {
 
     /** Makes the WAL durable. PageIO decides when to call this. */
     public void force() throws IOException {
+        LOG.trace("Forcing WAL {}", path);
         file.force(true);
     }
 
@@ -116,8 +132,10 @@ public class WalWriter implements AutoCloseable {
 
     /** Drops every WAL record. Safe only after the data file is durable. */
     public void truncate() throws IOException {
+        long size = file.size();
         file.truncate(0);
         file.position(0);
+        LOG.debug("Truncated WAL {} ({} bytes)", path, size);
     }
 
     /**
@@ -127,6 +145,7 @@ public class WalWriter implements AutoCloseable {
     public List<WalLog> read() throws IOException {
         long size = file.size();
         if (size == 0) {
+            LOG.debug("WAL {} is empty", path);
             return List.of();
         }
 
@@ -138,12 +157,14 @@ public class WalWriter implements AutoCloseable {
             ByteBuffer view = data.duplicate();
             WalLog log = readLog(view);
             if (log == null) {
+                LOG.debug("Stopped WAL replay at offset {} (incomplete or bad CRC)", data.position());
                 break;
             }
             data.position(view.position());
             logs.add(log);
         }
 
+        LOG.debug("Read {} WAL record(s) from {} bytes at {}", logs.size(), size, path);
         return logs;
     }
 
@@ -252,6 +273,7 @@ public class WalWriter implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        LOG.debug("Closing WAL {}", path);
         file.close();
     }
 

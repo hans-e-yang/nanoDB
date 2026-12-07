@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RangesTest {
@@ -48,6 +49,23 @@ class RangesTest {
     private static void assertRanges(Range[] expected, Ranges actual) {
         assertEquals(List.of(expected), actual.ranges());
         assertCanonical(actual);
+    }
+
+    // --- construction invariant -------------------------------------------------
+
+    @Test
+    void rejectsUnsortedRanges() {
+        assertThrows(IllegalArgumentException.class, () -> ranges(r(5, 10), r(1, 4)));
+    }
+
+    @Test
+    void rejectsMergeableRanges() {
+        assertThrows(IllegalArgumentException.class, () -> ranges(r(1, 5), r(5, 10)));
+    }
+
+    @Test
+    void rejectsEmptyRange() {
+        assertThrows(IllegalArgumentException.class, () -> ranges(Range.empty));
     }
 
     // --- union ------------------------------------------------------------------

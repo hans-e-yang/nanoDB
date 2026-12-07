@@ -19,6 +19,31 @@ import org.nanodb.internal.condition.Condition;
  */
 public record Ranges(List<Range> ranges) {
 
+    /**
+     * Copies the list and enforces the canonical form described in the class
+     * comment: sorted by start, disjoint, and not mergeable.
+     */
+    public Ranges {
+        ranges = List.copyOf(ranges);
+        for (int i = 0; i < ranges.size(); i++) {
+            Range range = ranges.get(i);
+            if (range.isEmpty()) {
+                throw new IllegalArgumentException("Range set cannot contain an empty range: " + ranges);
+            }
+            if (i == 0) {
+                continue;
+            }
+
+            Range previous = ranges.get(i - 1);
+            if (previous.start().compareTo(range.start()) >= 0) {
+                throw new IllegalArgumentException("Ranges must be sorted by start: " + ranges);
+            }
+            if (previous.contiguousWith(range)) {
+                throw new IllegalArgumentException("Ranges must be disjoint and non-touching: " + ranges);
+            }
+        }
+    }
+
     /** The set containing exactly one key: {@code [value, value]}. */
     public static Ranges point(Comparable value) {
         return new Ranges(List.of(Range.point(value)));
