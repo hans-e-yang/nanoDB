@@ -2,6 +2,7 @@ package org.nanodb.internal.table.BPlusTreeTable.node;
 
 import java.util.Iterator;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -12,8 +13,9 @@ import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.table.BPlusTreeTable.primaryKey.Range;
 
 /**
- * Iterates the {@code count + 1} children together with the key span each
- * one covers: {@code child[0] < sep[0] <= child[1] < sep[1] <= ...}.
+ * Iterates the rows stored in one leaf, together with the key span that leaf
+ * covers. The cursor also exposes the in-place update/delete/insert operations
+ * used while mutating the tree.
  */
 public class LeafNodeCursor implements Iterator<Map<String, Object>> {
     private int index = 0;
@@ -39,15 +41,18 @@ public class LeafNodeCursor implements Iterator<Map<String, Object>> {
 
     @Override
     public Map<String, Object> next() {
-        if (!hasNext()) {return null;}
+        if (!hasNext()) {
+            throw new NoSuchElementException("No more rows in leaf " + node.pageId());
+        }
         return node.rowAt(index++);
     }
 
+    /** Returns the next matching row, or {@code null} when the leaf is exhausted. */
     public Map<String, Object> next(Condition condition) {
-        Map<String, Object> nextObj;
-        while ((nextObj = next()) != null) {
-            if (ConditionEvaluator.evaluate(condition, nextObj)) {
-                return nextObj;
+        while (hasNext()) {
+            Map<String, Object> row = next();
+            if (ConditionEvaluator.evaluate(condition, row)) {
+                return row;
             }
         }
         return null;

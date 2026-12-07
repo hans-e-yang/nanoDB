@@ -1,5 +1,6 @@
 package org.nanodb.orm;
 
+import org.nanodb.DbSettings;
 import org.nanodb.internal.db.Database;
 import org.nanodb.internal.db.Db;
 import org.nanodb.internal.exception.NanoDBException;
@@ -14,6 +15,8 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class NanoDb implements AutoCloseable {
 
@@ -23,12 +26,16 @@ public class NanoDb implements AutoCloseable {
     private Pager pager;
     private Db db;
 
-    // reflection here
     public NanoDb(String filename) throws IOException, IllegalAccessException {
+        this(filename, DbSettings.DEFAULT_SETTINGS);
+    }
+
+    // reflection here
+    public NanoDb(String filename, DbSettings settings) throws IOException, IllegalAccessException {
         // pager etcetc here.
-        pager = new PageIO(filename, CHUNK_SIZE);
+        pager = new PageIO(filename, CHUNK_SIZE, settings);
         try {
-            db = new Database(pager);
+            db = new Database(pager, settings);
 
             // If db not initialized, initialize db?
             Class<? extends NanoDb> dbClass = this.getClass();
@@ -85,6 +92,20 @@ public class NanoDb implements AutoCloseable {
             }
             throw e;
         }
+    }
+
+    /**
+     * Runs {@code work} in a transaction and returns its result. Use this to
+     * group several table operations into one atomic unit; nested calls join
+     * the outermost transaction.
+     */
+    public <T> T transaction(Function<Pager, T> work) {
+        return pager.transaction(work);
+    }
+
+    /** Transaction variant for work that does not produce a value. */
+    public void runTransaction(Consumer<Pager> work) {
+        pager.runTransaction(work);
     }
 
     /**

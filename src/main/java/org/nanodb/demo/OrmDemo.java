@@ -5,6 +5,7 @@ import org.nanodb.internal.condition.Condition;
 import org.nanodb.orm.BaseModel;
 import org.nanodb.orm.NanoDb;
 import org.nanodb.orm.Table;
+import org.nanodb.orm.annotations.PrimaryKey;
 
 /**
  * Minimal ORM example: one model, one table, insert + select.
@@ -18,6 +19,7 @@ import org.nanodb.orm.Table;
 public class OrmDemo {
 
     public static class User extends BaseModel {
+        @PrimaryKey
         private int id;
         private String name;
 
@@ -49,9 +51,9 @@ public class OrmDemo {
             db.users.clear(); // keeps runs repeatable
             db.users.insert(new User(1, "Alice"));
             db.users.insert(new User(2, "Bob"));
+            db.users.insert(new User(3, "Bob"));
 
-            Condition.Comparison condition =
-                    new Condition.Comparison("id", ComparisonOperation.EQUAL, 2);
+            Condition condition = Condition.gte("id", 2);
             for (User user : db.users.select(condition)) {
                 System.out.println(user.getId() + " " + user.getName());
             }

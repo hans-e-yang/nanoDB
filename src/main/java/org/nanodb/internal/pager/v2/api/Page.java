@@ -17,9 +17,15 @@ public interface Page {
 
     Page seek(int position);
 
+    /** Reads datatype from the current pointer offset. 
+     * {@code seek(int)} must preceed this since pointer offsets are shared.
+     */
     <T> T read(DataType<T> type);
     <T> T read(DataType<T> type, int offset);
 
+    /** writes datatype at the current pointer offset. 
+     * {@code seek(int)} must preceed this since pointer offsets are shared.
+     */
     <T> Page write(DataType<T> type, T value);
     <T> Page write(DataType<T> type, T value, int offset);
 
@@ -36,4 +42,6 @@ public interface Page {
      * so shifting an array left or right in place works.
      */
     Page moveBytes(int srcOffset, int destOffset, int length);
+
+    void undo();
 }

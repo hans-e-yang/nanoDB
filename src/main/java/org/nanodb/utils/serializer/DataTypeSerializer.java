@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.nanodb.internal.primitives.*;
-import org.nanodb.utils.Reader;
-import org.nanodb.utils.Writer;
 import org.nanodb.utils.Pair;
 
 /**

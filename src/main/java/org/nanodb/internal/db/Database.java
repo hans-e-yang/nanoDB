@@ -3,6 +3,7 @@ package org.nanodb.internal.db;
 import org.nanodb.internal.exception.MissingWhereConditionException;
 import org.nanodb.internal.exception.NanoDBException;
 import org.nanodb.internal.pager.v2.api.Pager;
+import org.nanodb.DbSettings;
 import org.nanodb.internal.condition.ComparisonOperation;
 import org.nanodb.internal.condition.Condition;
 import org.nanodb.internal.primitives.*;
@@ -11,6 +12,8 @@ import org.nanodb.utils.serializer.DataTypeSerializer;
 import org.nanodb.utils.Pair;
 
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class Database extends Db {
     private final Map<String, InternalTable> tables = new HashMap<>();
@@ -36,18 +39,25 @@ public class Database extends Db {
     }
 
     public Database(Pager pager) {
+        this(pager, DbSettings.DEFAULT_SETTINGS);
+    }
+    public Database(Pager pager, DbSettings settings) {
         super(new TableFactory(pager));
         this.metadata = this.tableFactory.getOrCreateInitial(tableDefinitionType, NAME_FIELD);
+        loadTables();
+    }
 
-        List<Map<String, Object>> tables;
+    /** Rebuilds the in-memory table map from the committed catalog rows. */
+    private void loadTables() {
+        List<Map<String, Object>> rows;
         try {
-            tables = this.metadata.selectAll();
+            rows = this.metadata.selectAll();
         } catch (MissingWhereConditionException e) {
             throw new NanoDBException("Failed to load tables", e);
         }
 
-        // Load the table definitions
-        for (Map<String, Object> table : tables) {
+        tables.clear();
+        for (Map<String, Object> table : rows) {
             String tableName = (String) table.get(NAME_FIELD);
             Integer tableBlockId = (Integer) table.get(PTR_FIELD);
             StructType tableSchema = (StructType) DataTypeSerializer.getInstance().serialize((byte[]) table.get(DEFINITION_FIELD));
@@ -60,7 +70,26 @@ public class Database extends Db {
             this.tables.put(tableName,
                     this.tableFactory.get(tableBlockId, new TableDefinition(tableSchema, kind)));
         }
+    }
 
+    @Override
+    public <T> T transaction(Function<Pager, T> work) {
+        try {
+            return super.transaction(work);
+        } catch (RuntimeException | Error e) {
+            loadTables();
+            throw e;
+        }
+    }
+
+    @Override
+    public void runTransaction(Consumer<Pager> work) {
+        try {
+            super.runTransaction(work);
+        } catch (RuntimeException | Error e) {
+            loadTables();
+            throw e;
+        }
     }
 
     @Override
@@ -69,41 +98,50 @@ public class Database extends Db {
 
         TableKind kind = keyColumn == null ? TableKind.HEAP : TableKind.BTREE;
         TableDefinition definition = new TableDefinition(schema, kind);
-        InternalTable newTable = this.tableFactory.createNew(definition, keyColumn);
 
-        // The key itself lives in the B+tree header; the catalog only records
-        // which implementation the table uses.
-        Map<String, Object> tableDefinition = new HashMap<>(Map.of(
-            NAME_FIELD, tableName,
-            PTR_FIELD, newTable.getInitialId(),
-            DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema),
-            KIND_FIELD, kind.code()
-        ));
-        metadata.insert(tableDefinition);
+        // Allocating the table and recording it in the catalog must be one
+        // atomic unit: never leave a table whose metadata write failed.
+        return transaction(tx -> {
+            InternalTable newTable = this.tableFactory.createNew(definition, keyColumn);
 
-        // Also add to memory
-        tables.put(tableName, newTable);
-        return true;
+            // The key itself lives in the B+tree header; the catalog only records
+            // which implementation the table uses.
+            Map<String, Object> tableDefinition = new HashMap<>(Map.of(
+                NAME_FIELD, tableName,
+                PTR_FIELD, newTable.getInitialId(),
+                DEFINITION_FIELD, DataTypeSerializer.getInstance().deserialize(schema),
+                KIND_FIELD, kind.code()
+            ));
+            metadata.insert(tableDefinition);
+
+            // Also add to memory
+            tables.put(tableName, newTable);
+            return true;
+        });
     }
 
     @Override
     public boolean dropTable(String tableName) {
         if (!tables.containsKey(tableName)) return false;
-        // clear table
-        InternalTable table = this.tables.get(tableName);
-        table.clear();
 
-        // remove from metadata where name equal tablename
-        try {
-            metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
-        } catch (MissingWhereConditionException e) {
-            throw new NanoDBException("Failed to delete table metadata", e);
-        }
+        // Clearing the data and removing the catalog row must commit together.
+        return transaction(tx -> {
+            // clear table
+            InternalTable table = this.tables.get(tableName);
+            table.clear();
 
-        // remove from memory too
-        this.tables.remove(tableName);
+            // remove from metadata where name equal tablename
+            try {
+                metadata.delete(new Condition.Comparison(NAME_FIELD, ComparisonOperation.EQUAL, tableName));
+            } catch (MissingWhereConditionException e) {
+                throw new NanoDBException("Failed to delete table metadata", e);
+            }
 
-        return true;
+            // remove from memory too
+            this.tables.remove(tableName);
+
+            return true;
+        });
     }
 
     @Override

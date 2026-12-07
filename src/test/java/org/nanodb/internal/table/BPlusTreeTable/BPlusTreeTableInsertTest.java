@@ -35,7 +35,7 @@ class BPlusTreeTableInsertTest {
     @Test
     void insertIntoEmptyTableCreatesTheFirstLeaf(@TempDir Path dir) throws Exception {
         try (Pager pager = openPager(dir, "empty.ndb")) {
-            BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), KEY_ID);
+            BPlusTreeTable table = pager.transaction(tx -> BPlusTreeTable.create(tx, rowType(), KEY_ID));
 
             table.insert(rows(1, 2, 3));
 
@@ -84,7 +84,7 @@ class BPlusTreeTableInsertTest {
     @Test
     void insertSplitsWhenTheLeafFills(@TempDir Path dir) throws Exception {
         try (Pager pager = openPager(dir, "split.ndb")) {
-            BPlusTreeTable table = BPlusTreeTable.create(pager, rowType(), KEY_ID);
+            BPlusTreeTable table = pager.transaction(tx -> BPlusTreeTable.create(tx, rowType(), KEY_ID));
 
             List<Map<String, Object>> values = new ArrayList<>();
             List<Integer> expected = new ArrayList<>();

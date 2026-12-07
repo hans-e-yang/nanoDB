@@ -8,6 +8,7 @@ a doublewrite journal make page writes crash-safe.
 
 - **B+tree tables** — in-place inserts, node splits, ordered scans, and key-range pruning.
 - **Differential WAL** — each commit logs only the byte ranges that changed.
+- **Transactions** — every operation is transactional; group writes atomically with `transaction` / `runTransaction`.
 - **Crash recovery** — a forced doublewrite journal and idempotent WAL replay.
 - **Embedded by design** — runs inside your JVM and stores data in local files, with no server process.
 - **Two interfaces** — a SQL-like CLI and a reflection-based ORM, both built on the embedded Java API.
@@ -151,8 +152,21 @@ try (MyDatabase db = new MyDatabase("myapp.db")) {
 
     // Delete
     db.users.delete(new Condition.Comparison("age", ComparisonOperation.LESS_THAN, 18));
+
+    // Group writes atomically: any exception rolls the whole block back
+    db.runTransaction(tx -> {
+        db.users.insert(new User(2, "Bob", 30));
+        db.users.update(
+            new Condition.Comparison("id", ComparisonOperation.EQUAL, 2),
+            user -> { user.setAge(31); return user; }
+        );
+    });
 }
 ```
+
+Every single `Table` operation is already transactional. Use `db.transaction(...)` / `db.runTransaction(...)` only when several operations must commit or roll back together.
+
+> **Concurrency:** NanoDB is single-reader/single-writer. Reads and writes are fully serialized, and it is single-thread only — a `NanoDb` instance is not thread-safe and must not be shared across threads.
 
 **For detailed ORM usage, see [ORM_USER_GUIDE.md](ORM_USER_GUIDE.md)**
 

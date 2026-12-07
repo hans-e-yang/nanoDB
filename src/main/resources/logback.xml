@@ -1,0 +1,14 @@
+<configuration>
+    <!-- Logs go to stderr so they never mix with CLI result output on stdout. -->
+    <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Override with: NANODB_LOG_LEVEL=DEBUG java -jar ... -->
+    <root level="${NANODB_LOG_LEVEL:-OFF}">
+        <appender-ref ref="STDERR"/>
+    </root>
+</configuration>

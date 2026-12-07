@@ -83,8 +83,10 @@ Every mutating call records a **before-image** of the bytes it is about to overw
 - It stores the set of pages whose first write happened in this transaction.
 - `commit()` at depth 1 appends the pending pages to the WAL, marks them dirty in the cache, and clears the transaction. Nested commits only decrement the depth.
 - `rollback()` reverts every pending page and restores the allocator's bitmap count, which undoes bitmap pages created by the failed transaction.
+- NanoDB is single-reader/single-writer: reads and writes are fully serialized through one active transaction per pager. There is no MVCC, and an exclusive file lock at open allows one process per database.
+- It is single-thread only: `PageIO`, `Transaction`, `PageCache`, `Database`, and the ORM are unsynchronized and **not thread-safe**. Callers must serialize access.
 
-TODO: Tables and `Database` call `pager.begin()` around every public operation, so a top-level operation commits and a nested operation joins it.
+Tables, `TableFactory`, `Db`, and `NanoDb` open a transaction around every public operation, so a top-level operation commits and a nested operation joins it. The only public entry points are `Pager.transaction(Function)` and `Pager.runTransaction(Consumer)`, which pair `begin()` with `commit()` or `rollback()`.
 
 ### 1.5 Page cache
 
@@ -117,6 +119,8 @@ u32 crc32    over pagesCount and every page/diff entry
 The record is built in one reusable direct buffer and written with a single channel write. `read()` maps the WAL, parses records, and stops at the first incomplete record or CRC mismatch, so a torn tail is ignored during recovery.
 
 `commit` orders the WAL record **before** any data-page write, which is what makes recovery possible. Note that a normal commit does not force the WAL; forcing happens on `sync()`. A transaction is therefore logically committed when its record is appended, but only durable after a sync. `PageIO` triggers an internal sync automatically when the WAL reaches 16 MiB, and `close()` syncs before releasing the file.
+
+This is the same durability contract as SQLite's WAL `synchronous=NORMAL` mode: a committed transaction survives a process crash (the OS page cache holds the WAL record and recovery replays it), but a power loss before a sync can lose recent commits.
 
 ### 1.7 Sync and the doublewrite journal
 
@@ -336,7 +340,7 @@ On construction, `Database` opens or creates this table, then `loadTables()` sel
 
 ### 3.2 Table lifecycle
 
-`createTable(name, schema, keyColumn)` runs inside a transaction:
+`createTable(name, schema, keyColumn)` runs as one transaction:
 
 1. Reject an existing name.
 2. Pick `HEAP` if there is no key, otherwise `BTREE`.
@@ -344,9 +348,9 @@ On construction, `Database` opens or creates this table, then `loadTables()` sel
 4. Insert a metadata row pointing at the new table's starting page.
 5. Add it to the in-memory `tables` map.
 
-`dropTable(name)` clears the physical table, deletes the metadata row where `n` equals the name, and removes it from the map.
+`dropTable(name)` clears the physical table, deletes the metadata row where `n` equals the name, and removes it from the map — also as one transaction.
 
-`TableFactory` centralizes the kind switch, so the two implementations are selected in exactly one place.
+`TableFactory` centralizes the kind switch, so the two implementations are selected in exactly one place. It also opens its own transaction around the physical-table construction in `createNew` and `getOrCreateInitial`, which is what makes allocating the table's header/root pages atomic when the factory is used on its own. `Database`'s outer transaction then extends that unit to include the metadata row.
 
 ### 3.3 Schema serialization
 
@@ -366,13 +370,19 @@ This is the format stored in the metadata table's `d` column.
 
 ### 3.4 Transactions across layers (#Todo wire tranasctions up the pager)
 
-There are three nested wrappers over the same pager transaction:
+Every public layer opens a transaction over the same pager:
 
-1. `NanoDb.transaction(...)` exposes a transaction to application code.
-2. `Database.createTable/dropTable` wrap their work with `wrapTransaction`.
-3. `InternalTable` wraps every public `select/insert/update/delete/clear`.
+| Layer | Entry point | Scope |
+|---|---|---|
+| ORM | `NanoDb.transaction` / `runTransaction` | application-defined group of operations |
+| DB | `Db.transaction` / `runTransaction` | application/CLI-defined group |
+| Catalog | `Database.createTable` / `dropTable` | one table plus its metadata row |
+| Factory | `TableFactory.createNew` / `getOrCreateInitial` | physical table allocation |
+| Table | `InternalTable.select/insert/update/delete/clear` | one public CRUD call |
 
-Because `Transaction.begin()` increments a depth, any nesting joins the outermost transaction. A failure at any level rolls back the whole thing; `Database.reload()` then rebuilds the table map from the committed metadata rows, and `InternalTable.reload()` re-reads cached roots such as the B+tree root id.
+All of them ultimately call `Pager.transaction(Function)` or `Pager.runTransaction(Consumer)`, which pair `begin()` with `commit()` or `rollback()`.
+
+Because `Transaction.begin()` increments a depth, any nesting joins the outermost transaction: inner commits only decrement the depth, and only the outer commit appends the WAL record. The transaction is flat — there are no savepoints — so an exception at any level rolls back the whole transaction. In-memory structures such as `Database.tables` are updated only after their work succeeds, so there is no separate reload step.
 
 ### 3.5 Row model
 
@@ -475,11 +485,11 @@ The ORM does not parse lambdas or Java source. A lambda in an update function is
     - B+tree updates rewrite the whole row and cannot change the key.
     - Heap table updates rewrite the entire page.
 - No secondary indexes; only the primary-key column can prune a scan.
-- Single active transaction per pager; no MVCC or concurrent writers.
+- Single-reader/single-writer and single-thread only: one operation at a time, fully serialized, no MVCC or concurrent readers/writers, and the pager/database are not thread-safe.
+- Transactions are flat: nested calls share the outer transaction and an inner rollback unwinds all of it. There are no savepoints.
 - The WAL is not forced on every commit, so durability is guaranteed at `sync()`/`close()`/checkpoint rather than at `commit()`.
 - The ORM migration strategy is destructive.
 - Rows have a fixed byte size; there is no overflow-page support.
-- Wiring Transactions beyond the Pager Layer to support multi-page edit atomicity.
 
 ## Further reading
 

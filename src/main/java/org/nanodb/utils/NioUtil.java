@@ -24,6 +24,12 @@ public final class NioUtil {
             if (read < 0) {
                 throw new EOFException("Reached end of file at " + pos + " while reading " + buffer.remaining() + " more bytes");
             }
+            if (read == 0) {
+                // A blocking FileChannel should make progress here. Treat a
+                // zero-byte read as a hard failure instead of spinning forever.
+                throw new IOException("No progress reading at position " + pos
+                        + "; " + buffer.remaining() + " byte(s) still required");
+            }
             pos += read;
         }
     }
@@ -43,7 +49,14 @@ public final class NioUtil {
     public static void writeFully(FileChannel channel, ByteBuffer buffer, long position) throws IOException {
         long pos = position;
         while (buffer.hasRemaining()) {
-            pos += channel.write(buffer, pos);
+            int written = channel.write(buffer, pos);
+            if (written == 0) {
+                // FileChannel.write may return zero by contract. A blocking
+                // file channel that keeps doing so would hang this loop.
+                throw new IOException("No progress writing at position " + pos
+                        + "; " + buffer.remaining() + " byte(s) still pending");
+            }
+            pos += written;
         }
     }
 }

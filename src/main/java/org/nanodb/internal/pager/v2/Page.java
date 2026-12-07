@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import org.nanodb.internal.pager.v2.io.PageIO;
+import org.nanodb.internal.pager.v2.api.PageRecorder;
 import org.nanodb.internal.primitives.DataType;
 
 /**
@@ -20,17 +20,17 @@ import org.nanodb.internal.primitives.DataType;
 public class Page implements org.nanodb.internal.pager.v2.api.Page {
     private final int id;
     private final ByteBuffer buffer;
-    private final PageIO writer;
+    private final PageRecorder writer;
     private boolean isVirtual;
 
     /** Before-images of written ranges; also the source of the WAL diff ranges. */
     private final List<Undo> undo = new ArrayList<>();
 
-    public Page(int id, byte[] data, PageIO writer, boolean isVirtual) {
+    public Page(int id, byte[] data, PageRecorder writer, boolean isVirtual) {
         this(id, ByteBuffer.wrap(data), writer, isVirtual);
     }
 
-    public Page(int id, ByteBuffer buffer, PageIO writer, boolean isVirtual) {
+    public Page(int id, ByteBuffer buffer, PageRecorder writer, boolean isVirtual) {
         if (!buffer.hasArray()) {
             throw new IllegalArgumentException("Page requires an array-backed buffer");
         }
@@ -218,7 +218,7 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
     }
 
     /** Restores every written range to its before-image, newest write first. */
-    public void revert() {
+    public void undo() {
         for (int i = undo.size() - 1; i >= 0; i--) {
             Undo entry = undo.get(i);
             buffer.put(entry.offset(), entry.bytes());
@@ -231,14 +231,13 @@ public class Page implements org.nanodb.internal.pager.v2.api.Page {
             return;
         }
 
-        boolean first = undo.isEmpty();
         byte[] before = new byte[length];
+
+        // Make sure write succeeds before appending undolist
+        if (this.writer != null) writer.onWrite(this);
         buffer.get(offset, before);
         undo.add(new Undo(offset, before));
 
-        if (first && writer != null) {
-            writer.markPending(this);
-        }
     }
 
     private record Undo(int offset, byte[] bytes) {

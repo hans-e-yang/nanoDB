@@ -28,7 +28,6 @@ import java.util.function.Function;
  *
  */
 public class HeapTable extends InternalTable {
-    private final Pager pager;
     private final int startingBlockId;
     private final StructType recordType;
 
@@ -103,8 +102,8 @@ public class HeapTable extends InternalTable {
     }
 
     public HeapTable(Pager pager, StructType recordType) {
+        super(pager);
         int newChunkId = pager.createPage().getId();
-        this.pager = pager;
         this.startingBlockId = newChunkId;
         this.recordType = recordType;
         // Write the root node's header instead of relying on zero-filled pages
@@ -128,12 +127,12 @@ public class HeapTable extends InternalTable {
      * @param recordType
      */
     public HeapTable(Pager pager, int startingBlockId, StructType recordType) {
-        this.pager = pager;
+        super(pager);
         this.startingBlockId = startingBlockId;
         this.recordType = recordType;
     }
 
-    public List<Map<String, Object>> select(Condition condition, int limit) throws MissingWhereConditionException {
+    protected List<Map<String, Object>> selectInternal(Condition condition, int limit) throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
         }
@@ -159,7 +158,7 @@ public class HeapTable extends InternalTable {
     }
 
     // Returns the count of deleted rows
-    public int delete(Condition condition, int limit) throws MissingWhereConditionException {
+    protected int deleteInternal(Condition condition, int limit) throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
         }
@@ -193,7 +192,7 @@ public class HeapTable extends InternalTable {
         return deleted;
     }
 
-    public int update(Condition condition, Function<Map<String, Object>, Map<String, Object>> updateFunction, int limit) throws MissingWhereConditionException {
+    protected int updateInternal(Condition condition, Function<Map<String, Object>, Map<String, Object>> updateFunction, int limit) throws MissingWhereConditionException {
         if (condition == null) {
             throw new MissingWhereConditionException("Where condition cannot be null");
         }
@@ -230,7 +229,7 @@ public class HeapTable extends InternalTable {
         return updated;
     }
 
-    public void insert(List<Map<String, Object>> values) {
+    protected void insertInternal(List<Map<String, Object>> values) {
         // Initialization
         LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);
         LinkedListNode lastNode = node;
@@ -271,7 +270,7 @@ public class HeapTable extends InternalTable {
         }
     }
 
-    public void clear() {
+    protected void clearInternal() {
         // Unlike delete, clear frees the extra nodes. The root page stays allocated:
         // it is the table's location, and startingBlockId would dangle without it.
         LinkedListNode node = new LinkedListNode(this.pager, this.recordType, this.startingBlockId);

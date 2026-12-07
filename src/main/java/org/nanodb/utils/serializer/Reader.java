@@ -1,4 +1,4 @@
-package org.nanodb.utils;
+package org.nanodb.utils.serializer;
 
 import org.nanodb.internal.primitives.DataType;
 
