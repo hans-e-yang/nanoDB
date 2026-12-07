@@ -1,11 +1,12 @@
 package org.nanodb.internal.pager.v2;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.nanodb.internal.pager.exceptions.InvalidPageIdException;
 import org.nanodb.internal.pager.v2.io.PageIO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Bitmap-backed page allocator. The bitmap lives in page 0 and in every
@@ -13,6 +14,8 @@ import org.nanodb.internal.pager.v2.io.PageIO;
  * page itself, so page 0 is always allocated.
  */
 public class PageAllocator {
+    private static final Logger LOG = LoggerFactory.getLogger(PageAllocator.class);
+
     private final PageIO pager;
     private final int pagesPerBitmap;
     private final int initialPageId = 1;
@@ -35,9 +38,12 @@ public class PageAllocator {
 
         // Load all existing bitmaps
         loadBitmaps();
+        LOG.debug("Loaded {} allocation bitmap page(s) ({} pages per bitmap)",
+                bitmaps.size(), pagesPerBitmap);
 
         // Create the initial bitmap if it didn't exist
         if (!pager.readPage(0).readBit(1)) {
+            LOG.debug("Creating initial allocation bitmap");
             createPage();
         }
     }
@@ -66,13 +72,16 @@ public class PageAllocator {
             for (int bit = 0; bit < pagesPerBitmap; bit++) {
                 if (!bitmap.readBit(bit)) {
                     bitmap.writeBit(bit, true);
-                    return pager.readPage(chunkStart + bit);
+                    int pageId = chunkStart + bit;
+                    LOG.trace("Allocated page {} from bitmap at {}", pageId, chunkStart);
+                    return pager.readPage(pageId);
                 }
             }
             chunkStart += pagesPerBitmap;
         }
 
         // Every loaded bitmap is full, so this page becomes the next bitmap page.
+        LOG.debug("Allocation bitmaps full; creating bitmap page at {}", chunkStart);
         Page bitmap = pager.readPage(chunkStart);
         bitmap.writeBit(0, true);
         bitmap.writeBit(1, true);
@@ -101,10 +110,16 @@ public class PageAllocator {
 
         int index = chunkStart / pagesPerBitmap;
         if (index >= bitmaps.size()) {
+            LOG.trace("Page {} was never allocated; delete is a no-op", pageId);
             return; // no bitmap for this range, so the page was never allocated
         }
 
         Page bitmap = bitmaps.get(index);
-        if (bitmap.readBit(bit)) bitmap.writeBit(bit, false);
+        if (bitmap.readBit(bit)) {
+            bitmap.writeBit(bit, false);
+            LOG.trace("Deleted page {}", pageId);
+        } else {
+            LOG.trace("Page {} was already free", pageId);
+        }
     }
 }

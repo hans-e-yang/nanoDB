@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DurabilitySystemTest {
 
     /** Force the WAL at commit so a committed transaction is actually durable. */
-    private static final DbSettings DURABLE = new DbSettings(true, false);
+    private static final DbSettings DURABLE = new DbSettings(true);
 
     @TempDir
     Path tempDir;

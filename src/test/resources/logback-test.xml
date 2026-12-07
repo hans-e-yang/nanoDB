@@ -1,0 +1,13 @@
+<configuration>
+    <!-- Keep test output quiet; enable with -Dnanodb.log.level=DEBUG if needed. -->
+    <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <root level="${nanodb.log.level:-WARN}">
+        <appender-ref ref="STDERR"/>
+    </root>
+</configuration>

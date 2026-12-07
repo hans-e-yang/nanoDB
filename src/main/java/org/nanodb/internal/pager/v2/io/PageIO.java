@@ -20,6 +20,8 @@ import org.nanodb.internal.pager.v2.api.Pager;
 import org.nanodb.internal.pager.v2.Page;
 import org.nanodb.utils.Closeables;
 import org.nanodb.utils.NioUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Thin connector between the file, page cache, WAL, allocator and transactions.
@@ -30,6 +32,8 @@ import org.nanodb.utils.NioUtil;
  * handles transactions (although {@link Transaction} holds the pending pages and transaction depth state).</p>
  */
 public class PageIO implements Pager, PageRecorder {
+    private static final Logger LOG = LoggerFactory.getLogger(PageIO.class);
+
     private static final long MAX_WAL_SIZE = 16L * 1024 * 1024;
 
     /** underlying .db file */
@@ -69,6 +73,9 @@ public class PageIO implements Pager, PageRecorder {
         WalWriter openedWal = null;
         this.settings = settings;
 
+        LOG.info("Opening pager {} (pageSize={} bytes, fullDurability={})",
+                filePath, pageSize, settings.fullDurability());
+
         try {
             openedFile = openLockedFile(filePath);
             file = openedFile;
@@ -91,7 +98,10 @@ public class PageIO implements Pager, PageRecorder {
             // Place it in a transaction so its bitmap writes are WAL-logged
             // and have a clean undo baseline.
             transaction(x -> this.allocator = new PageAllocator(this));
+
+            LOG.info("Pager {} ready: data file is {} bytes", filePath, fileSize);
         } catch (IOException | RuntimeException e) {
+            LOG.debug("Failed to open pager {}", filePath, e);
             Closeables.closeAll(e, openedWal, openedFile);
             throw e;
         }
@@ -126,10 +136,12 @@ public class PageIO implements Pager, PageRecorder {
     private void initializeHeader(int pageSize) throws IOException {
         ByteBuffer headerBytes = readHeader();
         if (headerBytes == null) {
+            LOG.debug("New database file; writing header with pageSize={}", pageSize);
             header = new PageHeader(pageSize);
             writeHeader(header);
         } else {
             header = PageHeader.fromBytes(headerBytes);
+            LOG.debug("Read existing header: pageSize={}", header.getPageSize());
         }
     }
 
@@ -153,6 +165,7 @@ public class PageIO implements Pager, PageRecorder {
         if (!transaction.isOngoing()) {
             throw new NanoDBException("Transaction must be on to write to disk!");
         }
+        LOG.trace("Page {} marked as written", page.getId());
         transaction.markPage((Page) page);
     }
 
@@ -166,13 +179,18 @@ public class PageIO implements Pager, PageRecorder {
     public Page readPage(int id) {
         Page cached = transaction.getPage(id);
         if (cached == null) {cached = cache.get(id);}
-        if (cached != null) {return cached.seek(0);}
+        if (cached != null) {
+            LOG.trace("Page {} served from cache", id);
+            return cached.seek(0);
+        }
 
         // Pages past the file end are zero-filled and only become durable on sync.
         if (pageOffset(id) >= fileSize) {
+            LOG.trace("Page {} past end of file; returning a virtual zero-filled page", id);
             return new Page(id, ByteBuffer.allocate(pageSize), this, true);
         }
 
+        LOG.trace("Page {} read from data file", id);
         Page page = new Page(id, _readPage(id), this, false);
         cache.putClean(page);
         return page;
@@ -181,11 +199,14 @@ public class PageIO implements Pager, PageRecorder {
 
     @Override
     public Page createPage() {
-        return allocator.createPage();
+        Page page = allocator.createPage();
+        LOG.trace("Created page {}", page.getId());
+        return page;
     }
 
     @Override
     public void deletePage(int id) throws InvalidPageIdException {
+        LOG.trace("Deleting page {}", id);
         allocator.deletePage(id);
     }
 
@@ -206,6 +227,7 @@ public class PageIO implements Pager, PageRecorder {
             allocatorBitmapCount = allocator == null ? 0 : allocator.bitmapCount();
         }
         transaction.begin();
+        LOG.trace("Transaction began (depth={})", transaction.depth());
         return this;
     }
 
@@ -213,21 +235,28 @@ public class PageIO implements Pager, PageRecorder {
     @Override
     public void commit() {
         if (transaction.commit()) {
+            LOG.debug("Committing outer transaction");
             commit(transaction.getAllPendingPages());
             transaction.end();
+        } else {
+            LOG.trace("Transaction depth decreased (depth={})", transaction.depth());
         }
     }
 
     /** Commits only the transaction's pending pages, leaving unrelated dirty pages alone. */
     public void commit(Collection<Page> pendingPages) {
         if (pendingPages.isEmpty()) {
+            LOG.trace("Commit has no pending pages");
             return;
         }
+
+        LOG.debug("Appending {} page(s) to WAL", pendingPages.size());
 
         boolean checkpoint;
         try {
             walWriter.append(pendingPages);
             if (settings.fullDurability()) {
+                LOG.trace("Forcing WAL for full durability");
                 walWriter.force();
             }
             checkpoint = walWriter.size() >= MAX_WAL_SIZE;
@@ -243,6 +272,7 @@ public class PageIO implements Pager, PageRecorder {
 
 
         if (checkpoint) {
+            LOG.debug("WAL reached {} bytes; checkpointing", MAX_WAL_SIZE);
             syncInternal();
         }
     }
@@ -253,6 +283,8 @@ public class PageIO implements Pager, PageRecorder {
             return;
         }
 
+        LOG.debug("Rolling back transaction; {} pending page(s)",
+                transaction.getAllPendingPages().size());
         transaction.rollback();
         // The bitmap list lives in memory, so drop any bitmap pages the
         // transaction added after this snapshot.
@@ -280,6 +312,7 @@ public class PageIO implements Pager, PageRecorder {
     }
 
     private void syncInternal() {
+        LOG.debug("Syncing pager");
         syncService.sync();
 
         try {
@@ -291,6 +324,7 @@ public class PageIO implements Pager, PageRecorder {
 
     @Override
     public void close() {
+        LOG.info("Closing pager");
         if (transaction.isOngoing()) {rollback();}
         sync();
         IOException failure = null;
@@ -300,6 +334,7 @@ public class PageIO implements Pager, PageRecorder {
         if (failure != null) {
             throw new PagerIOException("Failed to close pager", failure);
         }
+        LOG.debug("Pager closed");
     }
 
     /** Returns the raw header bytes, or {@code null} when the file is new. */

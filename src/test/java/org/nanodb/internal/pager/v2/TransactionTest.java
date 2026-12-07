@@ -82,7 +82,7 @@ public class TransactionTest {
         Path file = dir.resolve("wal.ndb");
         Path crashed;
         int id;
-        DbSettings settings = new DbSettings(true, false);
+        DbSettings settings = new DbSettings(true);
 
         try (Pager pager = TestPagers.open(file, settings)) {
             pager.begin();
