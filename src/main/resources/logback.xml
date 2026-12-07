@@ -8,7 +8,7 @@
     </appender>
 
     <!-- Override with: NANODB_LOG_LEVEL=DEBUG java -jar ... -->
-    <root level="${NANODB_LOG_LEVEL:-INFO}">
+    <root level="${NANODB_LOG_LEVEL:-OFF}">
         <appender-ref ref="STDERR"/>
     </root>
 </configuration>
