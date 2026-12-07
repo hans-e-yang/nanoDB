@@ -177,6 +177,26 @@ public class PageIO implements Pager, PageRecorder {
     */
     @Override
     public Page readPage(int id) {
+        Page page = readPageIfAllocated(id);
+        if (page == null) {
+            throw new InvalidPageIdException("Page " + id + " is not allocated");
+        }
+        return page;
+    }
+
+    /**
+     * Reads a page, or returns {@code null} when the id has not been created.
+     * Internal scans such as bitmap loading use this instead of catching
+     * {@link InvalidPageIdException} as control flow.
+     */
+    public Page readPageIfAllocated(int id) {
+        // The allocator is null on setup and reading its own bitmap
+        // pages, so that scan must bypass the allocation check.
+        if (allocator != null && !allocator.isAllocated(id)) {
+            LOG.trace("Page {} is unallocated", id);
+            return null;
+        }
+
         Page cached = transaction.getPage(id);
         if (cached == null) {cached = cache.get(id);}
         if (cached != null) {
@@ -187,13 +207,21 @@ public class PageIO implements Pager, PageRecorder {
         // Pages past the file end are zero-filled and only become durable on sync.
         if (pageOffset(id) >= fileSize) {
             LOG.trace("Page {} past end of file; returning a virtual zero-filled page", id);
-            return new Page(id, ByteBuffer.allocate(pageSize), this, true);
+            return createBlankPage(id);
         }
 
         LOG.trace("Page {} read from data file", id);
         Page page = new Page(id, _readPage(id), this, false);
         cache.putClean(page);
         return page;
+    }
+
+    /**
+     * Returns a zero-filled virtual page that is not yet in the cache. The
+     * allocator uses this for a bitmap page before its own bit is set.
+     */
+    public Page createBlankPage(int id) {
+        return new Page(id, ByteBuffer.allocate(pageSize), this, true);
     }
 
 
@@ -208,6 +236,10 @@ public class PageIO implements Pager, PageRecorder {
     public void deletePage(int id) throws InvalidPageIdException {
         LOG.trace("Deleting page {}", id);
         allocator.deletePage(id);
+
+        // A freed page must not keep being served from the clean cache. Dirty
+        // pages stay cached because a rolled-back delete still needs them.
+        cache.evictClean(id);
     }
 
     @Override

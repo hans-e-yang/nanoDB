@@ -24,8 +24,11 @@ public class PageAllocator {
     /** Loads all bitmaps until the page doesn't exist in disk */
     private void loadBitmaps() {
         for (int bitmapId = 0; ; bitmapId += pagesPerBitmap) {
-            Page page = pager.readPage(bitmapId);
-            if (!page.readBit(0)) {
+            Page page = pager.readPageIfAllocated(bitmapId);
+
+            // Bit 0 of a bitmap page marks the bitmap page itself. It is still
+            // needed during bootstrap, when the allocator check is bypassed.
+            if (page == null || !page.readBit(0)) {
                 break;
             }
             bitmaps.add(page);
@@ -41,8 +44,9 @@ public class PageAllocator {
         LOG.debug("Loaded {} allocation bitmap page(s) ({} pages per bitmap)",
                 bitmaps.size(), pagesPerBitmap);
 
-        // Create the initial bitmap if it didn't exist
-        if (!pager.readPage(0).readBit(1)) {
+        // No bitmap page was loaded, so this is a new file. createPage()
+        // initializes page 0 as the first bitmap and reserves page 1.
+        if (bitmaps.isEmpty()) {
             LOG.debug("Creating initial allocation bitmap");
             createPage();
         }
@@ -50,6 +54,22 @@ public class PageAllocator {
 
     public int getInitialPageId() {
         return initialPageId;
+    }
+
+    /** True when {@code pageId} is marked allocated in the bitmap. */
+    public boolean isAllocated(int pageId) {
+        if (pageId < 0) {
+            return false;
+        }
+
+        int chunkStart = (pageId / pagesPerBitmap) * pagesPerBitmap;
+        int index = chunkStart / pagesPerBitmap;
+        if (index >= bitmaps.size()) {
+            return false;
+        }
+
+        int bit = pageId - chunkStart;
+        return bitmaps.get(index).readBit(bit);
     }
 
     /** Snapshot of the part of allocator state that page undo does not cover. */
@@ -81,14 +101,16 @@ public class PageAllocator {
         }
 
         // Every loaded bitmap is full, so this page becomes the next bitmap page.
+        // It is not allocated yet, so it cannot go through readPage(); ask the
+        // pager for a blank virtual page instead of constructing one here.
         LOG.debug("Allocation bitmaps full; creating bitmap page at {}", chunkStart);
-        Page bitmap = pager.readPage(chunkStart);
+        Page bitmap = pager.createBlankPage(chunkStart);
         bitmap.writeBit(0, true);
         bitmap.writeBit(1, true);
         bitmaps.add(bitmap);
 
         // Return the next page
-        return pager.readPage(chunkStart+1);
+        return pager.readPage(chunkStart + 1);
     }
 
     /**

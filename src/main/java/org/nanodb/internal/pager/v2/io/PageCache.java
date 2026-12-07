@@ -60,6 +60,14 @@ public class PageCache {
         dirtyPages.clear();
     }
 
+    /**
+     * Drops a clean page so the next read rebuilds it from the data file.
+     * Dirty pages are kept: they may still be needed if a delete rolls back.
+     */
+    public void evictClean(int id) {
+        cleanPages.remove(id);
+    }
+
     /** Drops pages from both caches so the next read rebuilds them from the data file. */
     public void evictAll(Collection<Integer> ids) {
         LOG.debug("Evicting {} page(s) from cache", ids.size());
